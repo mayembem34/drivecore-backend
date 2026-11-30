@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Actions\RecordAudit;
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\CompanyMailSetting;
@@ -126,10 +127,13 @@ class MilestoneSixteenFiveSixTest extends TestCase
         $staff = $this->member($c, 'operations-manager');
         $staff->createToken('phone');
         $message = Message::create(['company_id' => $c->id, 'sender_user_id' => $staff->id, 'channel' => 'dispatch', 'body' => 'Historical note']);
+        RecordAudit::write($staff, 'message.sent', $message);
         $this->deleteJson('/api/v1/users/'.$staff->id.'?company_id='.$c->id)->assertOk()->assertJsonPath('data.deleted', true);
         $this->assertSoftDeleted($staff);
         $this->assertSame(0, $staff->tokens()->count());
         $this->assertSame($staff->name, $message->fresh()->sender->name);
+        $this->getJson('/api/v1/audit-events?company_id='.$c->id.'&action=message.sent')->assertOk()->assertJsonPath('data.0.actor_name', $staff->name);
+        $this->postJson('/api/v1/invitations', ['company_id' => $c->id, 'email' => $staff->email, 'role' => 'operations-manager'])->assertConflict();
         $this->assertDatabaseHas('audit_events', ['action' => 'user.deleted', 'subject_id' => $staff->id]);
         $this->getJson('/api/v1/users?company_id='.$c->id)->assertOk()->assertJsonCount(1, 'data');
     }

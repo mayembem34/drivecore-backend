@@ -163,7 +163,7 @@ class InsightController extends Controller
     {
         $data = $request->validate(['company_id' => ['required', 'integer', 'min:1'], 'action' => ['sometimes', 'string', 'max:100'], 'entity_type' => ['sometimes', 'string', 'max:100']]);
         $company = CompanyAccess::company($request->user(), $data['company_id']);
-        $q = AuditEvent::where('company_id', $company->id)->select('audit_events.*')->addSelect(['actor_name' => User::select('name')->whereColumn('users.id', 'audit_events.user_id')->limit(1)]);
+        $q = AuditEvent::where('company_id', $company->id)->select('audit_events.*')->addSelect(['actor_name' => User::withTrashed()->select('name')->whereColumn('users.id', 'audit_events.user_id')->limit(1)]);
         if (! $request->user()->is_platform_admin && $company->pivot->branch_id !== null) {
             $q->where('branch_id', $company->pivot->branch_id);
         }
