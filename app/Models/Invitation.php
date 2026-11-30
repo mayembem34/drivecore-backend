@@ -28,7 +28,7 @@ class Invitation extends Model
 
     public function inviter(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'invited_by');
+        return $this->belongsTo(User::class, 'invited_by')->withTrashed();
     }
 
     public function status(): string

@@ -64,13 +64,14 @@ class InvitationController extends Controller
 
         return DB::transaction(function () use ($r, $d, $c): JsonResponse {
             Company::whereKey($c->id)->lockForUpdate()->firstOrFail();
-            $user = User::where('email', $d['email'])->first();
+            $user = User::withTrashed()->where('email', $d['email'])->first();
+            abort_if($user?->trashed(), 409, 'This email belongs to a removed account. Contact a platform administrator.');
             if (($user && $user->companies()->whereKey($c->id)->exists()) || Invitation::where('company_id', $c->id)->where('email', $d['email'])->whereNull('accepted_at')->whereNull('revoked_at')->where('expires_at', '>', now())->exists()) {
                 throw ValidationException::withMessages(['email' => 'This account is already a member or has a pending invitation.']);
             }
             $raw = bin2hex(random_bytes(32));
             $i = Invitation::create($d + ['invited_by' => $r->user()->id, 'token_hash' => hash('sha256', $raw), 'expires_at' => now()->addHours(72)]);
-            Notification::route('mail', $i->email)->notify(new AccountInvitation($raw, $c->name));
+            Notification::route('mail', $i->email)->notify(new AccountInvitation($raw, $c->name, $c->id));
             RecordAudit::write($r->user(), 'invitation.created', $i);
 
             return response()->json(['data' => $this->payload($i->load(['branch', 'inviter']))], 201);
@@ -90,7 +91,7 @@ class InvitationController extends Controller
                 DB::table('invitation_token_history')->insert(['token_hash' => $i->token_hash, 'invalidated_at' => now()]);
                 $raw = bin2hex(random_bytes(32));
                 $i->update(['token_hash' => hash('sha256', $raw), 'expires_at' => now()->addHours(72)]);
-                Notification::route('mail', $i->email)->notify(new AccountInvitation($raw, $c->name));
+                Notification::route('mail', $i->email)->notify(new AccountInvitation($raw, $c->name, $c->id));
             } else {
                 $i->update(['revoked_at' => now()]);
             } RecordAudit::write($r->user(), 'invitation.'.$action, $i);
@@ -125,7 +126,8 @@ class InvitationController extends Controller
 
         return DB::transaction(function () use ($r, $d): JsonResponse {
             $i = $this->lookup($d['token'], true);
-            $user = User::where('email', $i->email)->lockForUpdate()->first();
+            $user = User::withTrashed()->where('email', $i->email)->lockForUpdate()->first();
+            abort_if($user?->trashed(), 410, 'This account has been removed.');
             if ($user) {
                 abort_if($user->getRoleNames()->isNotEmpty() && ! $user->hasRole($i->role), 409, 'An existing multi-company account must retain its current role.');
                 abort_unless($user->is_active, 403);

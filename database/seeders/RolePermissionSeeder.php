@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Support\RoleCatalog;
 use Illuminate\Database\Seeder;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -104,5 +105,17 @@ class RolePermissionSeeder extends Seeder
         Role::findOrCreate('credit-control-manager', 'web')->syncPermissions(['companies.view', 'branches.view', 'customers.view', 'invoices.view', 'credit.view', 'credit.manage', 'credit_notes.request', 'reports.view', 'messages.view', 'messages.send', 'approvals.view', 'approvals.request']);
         Role::findOrCreate('hr-admin-manager', 'web')->syncPermissions(['companies.view', 'branches.view', 'users.view', 'users.manage_non_privileged', 'roles.view', 'documents.view', 'documents.manage', 'messages.view', 'messages.send']);
         Role::findOrCreate('mechanic-technician', 'web')->syncPermissions(['work_orders.view_assigned', 'work_orders.manage_assigned', 'parts.view']);
+        foreach (['meetings.view', 'meetings.manage'] as $permission) {
+            Permission::findOrCreate($permission, 'web');
+        }
+        foreach (RoleCatalog::all() as $role) {
+            if (! in_array($role, ['driver', 'mechanic-technician'], true)) {
+                Role::findByName($role, 'web')->givePermissionTo('meetings.view');
+            }
+        }
+        foreach (['system-administrator', 'company-admin', 'operations-manager', 'hr-admin-manager', 'operations'] as $role) {
+            Role::findByName($role, 'web')->givePermissionTo('meetings.manage');
+        }
+        Role::findByName('finance-manager', 'web')->givePermissionTo('quotations.manage');
     }
 }

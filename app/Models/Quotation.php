@@ -22,7 +22,7 @@ class Quotation extends Model
 
     public function decider(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'discount_decided_by');
+        return $this->belongsTo(User::class, 'discount_decided_by')->withTrashed();
     }
 
     public function vehicles(): BelongsToMany

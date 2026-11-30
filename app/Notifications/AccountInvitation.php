@@ -12,14 +12,14 @@ class AccountInvitation extends Notification implements ShouldBeEncrypted, Shoul
 {
     use Queueable;
 
-    public function __construct(public string $token, public string $companyName)
+    public function __construct(public string $token, public string $companyName, public ?int $companyId = null)
     {
         $this->afterCommit();
     }
 
     public function via(object $notifiable): array
     {
-        return ['mail'];
+        return [CompanyMailChannel::class];
     }
 
     public function toMail(object $notifiable): MailMessage
