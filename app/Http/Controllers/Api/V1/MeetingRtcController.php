@@ -85,7 +85,7 @@ class MeetingRtcController extends Controller
 
     public function send(Request $r, int $id): JsonResponse
     {
-        $d = $r->validate(['from_peer_id' => ['required', 'string', 'max:64'], 'to_peer_id' => ['required', 'string', 'max:64', 'different:from_peer_id'], 'type' => ['required', Rule::in(['offer', 'answer', 'ice'])], 'payload' => ['present', 'array', function (string $attribute, mixed $value, \Closure $fail): void {
+        $d = $r->validate(['from_peer_id' => ['required', 'string', 'max:64'], 'to_peer_id' => ['required', 'string', 'max:64', 'different:from_peer_id'], 'type' => ['required', Rule::in(['offer', 'answer', 'ice'])], 'payload' => ['bail', 'present', 'array', function (string $attribute, mixed $value, \Closure $fail): void {
             if (strlen(json_encode($value, JSON_THROW_ON_ERROR)) > 32768 || (array_is_list($value) && $value !== [])) {
                 $fail('The signaling payload must be an object no larger than 32 KB.');
             }

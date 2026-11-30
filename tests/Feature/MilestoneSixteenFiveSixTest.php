@@ -92,6 +92,7 @@ class MilestoneSixteenFiveSixTest extends TestCase
         $this->postJson("/api/v1/meetings/$id/rtc/leave", ['peer_id' => $a])->assertNotFound();
         $this->postJson("/api/v1/meetings/$id/rtc/signals", ['from_peer_id' => $a, 'to_peer_id' => $b, 'type' => 'offer', 'payload' => ['sdp' => 'x']])->assertNotFound();
         $this->postJson("/api/v1/meetings/$id/rtc/signals", ['from_peer_id' => $b, 'to_peer_id' => $a, 'type' => 'ice', 'payload' => ['candidate' => str_repeat('x', 32769)]])->assertUnprocessable();
+        $this->postJson("/api/v1/meetings/$id/rtc/signals", ['from_peer_id' => $b, 'to_peer_id' => $a, 'type' => 'ice', 'payload' => 'invalid'])->assertUnprocessable();
         $outsider = $this->member(Company::factory()->create(), 'system-administrator');
         Sanctum::actingAs($outsider);
         $this->postJson("/api/v1/meetings/$id/rtc/join")->assertNotFound();
