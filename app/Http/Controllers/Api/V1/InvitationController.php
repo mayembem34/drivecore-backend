@@ -70,7 +70,7 @@ class InvitationController extends Controller
             }
             $raw = bin2hex(random_bytes(32));
             $i = Invitation::create($d + ['invited_by' => $r->user()->id, 'token_hash' => hash('sha256', $raw), 'expires_at' => now()->addHours(72)]);
-            Notification::route('mail', $i->email)->notify(new AccountInvitation($raw, $c->name));
+            Notification::route('mail', $i->email)->notify(new AccountInvitation($raw, $c->name, $c->id));
             RecordAudit::write($r->user(), 'invitation.created', $i);
 
             return response()->json(['data' => $this->payload($i->load(['branch', 'inviter']))], 201);
@@ -90,7 +90,7 @@ class InvitationController extends Controller
                 DB::table('invitation_token_history')->insert(['token_hash' => $i->token_hash, 'invalidated_at' => now()]);
                 $raw = bin2hex(random_bytes(32));
                 $i->update(['token_hash' => hash('sha256', $raw), 'expires_at' => now()->addHours(72)]);
-                Notification::route('mail', $i->email)->notify(new AccountInvitation($raw, $c->name));
+                Notification::route('mail', $i->email)->notify(new AccountInvitation($raw, $c->name, $c->id));
             } else {
                 $i->update(['revoked_at' => now()]);
             } RecordAudit::write($r->user(), 'invitation.'.$action, $i);

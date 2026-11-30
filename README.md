@@ -35,7 +35,7 @@ invitation-only onboarding and password recovery, TOTP for web/mobile sign-in,
 rate cards and digital inspections, preventive maintenance/fuel/components,
 credit control and independent approvals, AR/AP, credit notes, bank reconciliation,
 fixed assets/depreciation and financial statements, CRM leads, incident management,
-contract amendments/deposits and purchase requisitions. See OpenAPI 0.7.0 for request
+contract amendments/deposits and purchase requisitions. See OpenAPI 0.8.0 for request
 and response contracts, permission gates and canonical units.
 
 Web and mobile logins for enrolled users return a five-minute `challenge_token`;
@@ -163,3 +163,47 @@ sudo docker compose exec app php artisan drivecore:check --workers
 External uptime alerts, off-host log aggregation and backup-failure notifications still
 need an external destination. Next.js deployment also needs the frontend repository/image;
 this backend does not invent a frontend implementation or install Expo on the server.
+
+
+### Company controls and native meetings (M16.5.6)
+
+The API now supports company-scoped role permission overrides, safe company member
+removal, company SMTP setup/testing and internal meeting records with native WebRTC
+signaling. Run the normal migrations and `RolePermissionSeeder`; the seeder adds
+`quotations.manage` to finance-manager defaults and leaves company overrides intact.
+Roles remain global names, but effective permissions can differ by company. Send
+`company_id` on company-specific requests; `auth/me` returns effective permissions
+for each company. Requests spanning companies use their permission intersection.
+Role resets restore the current canonical defaults. SMTP and role administration
+require whole-company access. Deleted memberships revoke all account sessions,
+but users with another company membership remain active. Historical user rows are
+soft-deleted after the final membership removal and historical names are retained.
+
+Meetings default to `webrtc_native`; clients create meetings, join signaling, poll
+with their own peer ID and `after_id`, exchange offer/answer/ICE and leave. Heartbeat
+at least every 15 seconds (2–5 seconds recommended); rejoin and renegotiate after
+an expired peer. SDP/ICE queues expire after 60 seconds and polls return at most
+500 signals. The recommended mesh size is six; this backend supplies signaling,
+not media hosting, recording or an SFU. The frontend still implements WebRTC media
+and screen-sharing controls. Drivers must be invited. External provider meetings
+require an HTTPS join URL. Ended/cancelled rooms reject signaling.
+
+Set `DRIVECORE_TURN_URLS` (comma-separated `turn:` / `turns:` URLs), username and
+credential for an existing relay, or use `DRIVECORE_TURN_SECRET` for coturn REST
+credentials valid for one hour. Restart workers/rebuild config after environment
+changes. Without a relay, only public STUN is supplied; restrictive NAT/firewalls
+may need TURN. No relay service is installed by this change.
+
+Company email settings encrypt the SMTP password using APP_KEY and never return
+it. Keep APP_KEY stable and backed up securely. Provider selections identify SMTP
+configuration, not OAuth integrations; use a provider-approved app password or SMTP
+credential. TLS requires STARTTLS, SSL uses implicit TLS, and none is explicit
+plaintext mode. Public SMTP destinations are resolved and pinned for each transport
+with certificate verification against the hostname; private/reserved IPs are rejected.
+A fresh on-demand mailer prevents one company's configuration leaking to another.
+Invitations and resends use their company settings; password resets accept optional
+`company_id`, otherwise select the only company or fall back to global mail for
+multi-company accounts. Disabled settings fall back to global mail. Queue workers
+must run for invitations/resets. Testing sends synchronously to `to_email`, records
+its result and confirms SMTP acceptance only; actual provider delivery must be
+verified with the organisation's real credentials. Never commit those credentials.

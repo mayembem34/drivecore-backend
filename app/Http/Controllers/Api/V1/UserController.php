@@ -8,7 +8,9 @@ use App\Http\Resources\ManagedUserResource;
 use App\Http\Resources\UserResource;
 use App\Models\Company;
 use App\Models\User;
+use App\Support\AccountSessions;
 use App\Support\CompanyAccess;
+use App\Support\CompanyPermissions;
 use App\Support\DirectoryQuery;
 use App\Support\RoleCatalog;
 use Illuminate\Database\Eloquent\Builder;
@@ -67,9 +69,9 @@ class UserController extends Controller
 
     public function roles(Request $request): JsonResponse
     {
-        $this->workspace($request);
+        $company = $this->workspace($request);
 
-        return response()->json(['data' => Role::where('guard_name', 'web')->whereIn('name', self::ROLES)->with('permissions')->orderBy('name')->get()->map(fn (Role $role) => ['name' => $role->name, 'permissions' => $role->permissions->pluck('name')])]);
+        return response()->json(['data' => Role::where('guard_name', 'web')->whereIn('name', self::ROLES)->with('permissions')->orderBy('name')->get()->map(fn (Role $role) => ['name' => $role->name, 'permissions' => CompanyPermissions::role($role->name, $company->id), 'is_customized' => DB::table('company_role_permissions')->where('company_id', $company->id)->where('role_name', $role->name)->exists()])]);
     }
 
     public function update(Request $request, int $user): ManagedUserResource
@@ -103,6 +105,36 @@ class UserController extends Controller
 
             return new ManagedUserResource($record->load(['roles', 'companies' => fn ($query) => $query->where('companies.id', $company->id)]));
         });
+    }
+
+    public function destroy(Request $request, int $user): JsonResponse
+    {
+        $company = $this->workspace($request);
+        abort_unless($request->user()->is_platform_admin || $request->user()->can('users.manage') || $request->user()->hasRole('hr-admin-manager'), 403);
+
+        return DB::transaction(function () use ($request, $user, $company): JsonResponse {
+            Company::whereKey($company->id)->lockForUpdate()->firstOrFail();
+            $record = User::whereHas('companies', fn (Builder $q) => $q->where('companies.id', $company->id))->lockForUpdate()->findOrFail($user);
+            abort_if(! $request->user()->is_platform_admin && $record->is_platform_admin, 404);
+            abort_if($record->id === $request->user()->id, 409, 'You cannot delete your own account.');
+            $hrOnly = $request->user()->hasRole('hr-admin-manager') && ! $request->user()->is_platform_admin && ! $request->user()->hasAnyRole(['system-administrator', 'company-admin']);
+            abort_if($hrOnly && RoleCatalog::privileged($record), 403);
+            $adminRoles = ['system-administrator', 'company-admin'];
+            if ($record->is_active && $record->hasAnyRole($adminRoles)) {
+                $anotherAdmin = $company->users()->where('users.id', '!=', $record->id)->where('is_active', true)->wherePivotNull('branch_id')->role($adminRoles)->exists();
+                abort_unless($anotherAdmin, 409, 'Cannot delete the last active administrator for this company.');
+            }
+            RecordAudit::write($request->user(), 'user.deleted', $record, $company->id, ['entity_type' => 'user', 'entity_id' => $record->id, 'name' => $record->name]);
+            $record->companies()->detach($company->id);
+            AccountSessions::revoke($record);
+            DB::table('sessions')->where('user_id', $record->id)->delete();
+            DB::table('meeting_peers')->where('user_id', $record->id)->delete();
+            if (! $record->companies()->exists()) {
+                $record->delete();
+            }
+
+            return response()->json(['data' => ['deleted' => true, 'id' => $record->id]]);
+        }, 3);
     }
 
     public function store(Request $request): UserResource

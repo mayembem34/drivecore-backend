@@ -38,6 +38,7 @@ class AppServiceProvider extends ServiceProvider
             Gate::policy($model, RecordPolicy::class);
         }
         RateLimiter::for('login', fn (Request $request) => [Limit::perMinute(5)->by(mb_strtolower(is_string($request->input('email')) ? $request->input('email') : '').'|'.$request->ip()), Limit::perMinute(30)->by($request->ip())]);
+        RateLimiter::for('mail-test', fn (Request $request) => Limit::perMinute(3)->by($request->user()?->id ?? $request->ip()));
         RateLimiter::for('api', fn (Request $request) => Limit::perMinute(120)->by($request->user()?->id ?? $request->ip()));
     }
 }

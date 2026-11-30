@@ -49,8 +49,8 @@ class AccountController extends Controller
 
     public function forgot(Request $r): JsonResponse
     {
-        $d = $r->validate(['email' => ['required', 'email', 'max:255']]);
-        SendPasswordReset::dispatch(mb_strtolower($d['email']));
+        $d = $r->validate(['email' => ['required', 'email', 'max:255'], 'company_id' => ['sometimes', 'integer', 'min:1']]);
+        SendPasswordReset::dispatch(mb_strtolower($d['email']), $d['company_id'] ?? null);
 
         return response()->json(['message' => 'If an account matches that email, a reset link has been sent.']);
     }

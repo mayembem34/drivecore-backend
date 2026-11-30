@@ -27,7 +27,7 @@ class Rental extends Model
 
     public function driver(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'driver_user_id');
+        return $this->belongsTo(User::class, 'driver_user_id')->withTrashed();
     }
 
     protected function casts(): array
