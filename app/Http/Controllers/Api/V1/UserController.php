@@ -20,6 +20,7 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 use Spatie\Permission\Models\Role;
 
 class UserController extends Controller
@@ -137,9 +138,9 @@ class UserController extends Controller
         }, 3);
     }
 
-    public function store(Request $request): UserResource
+    public function store(Request $request): JsonResponse
     {
-        $data = $request->validate(['company_id' => ['required', 'integer'], 'branch_id' => ['nullable', 'integer'], 'name' => ['required', 'string', 'max:255'], 'email' => ['required', 'email', 'max:255', 'unique:users,email', 'lowercase'], 'password' => ['required', 'confirmed', Password::min(10)->letters()->numbers()], 'role' => ['required', Rule::in(self::ROLES)]]);
+        $data = $request->validate(['company_id' => ['required', 'integer'], 'branch_id' => ['nullable', 'integer'], 'name' => ['required', 'string', 'max:255'], 'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->withoutTrashed(), 'lowercase'], 'password' => ['required', 'confirmed', Password::min(10)->letters()->numbers()], 'role' => ['required', Rule::in(self::ROLES)]]);
         RoleCatalog::canAssign($request, $data['role']);
         $company = CompanyAccess::company($request->user(), $data['company_id']);
         abort_unless($request->user()->is_platform_admin || $company->pivot->branch_id === null, 403);
@@ -147,14 +148,27 @@ class UserController extends Controller
             CompanyAccess::branch($request->user(), $company->id, $data['branch_id']);
         }
 
-        return DB::transaction(function () use ($request, $data, $company): UserResource {
-            $user = User::create(collect($data)->only(['name', 'email', 'password'])->all());
+        return DB::transaction(function () use ($request, $data, $company): JsonResponse {
+            $user = User::withTrashed()->where('email', $data['email'])->lockForUpdate()->first();
+            if ($user && ! $user->trashed()) {
+                throw ValidationException::withMessages(['email' => 'The email has already been taken.']);
+            }
+            if ($user) {
+                abort_unless($request->user()->is_platform_admin || $request->user()->can('users.manage'), 403);
+                abort_if($user->is_platform_admin && ! $request->user()->is_platform_admin, 403);
+                $user->restore();
+                $user->fill(collect($data)->only(['name', 'password'])->all())->forceFill(['is_active' => true, 'two_factor_secret' => null, 'two_factor_confirmed_at' => null, 'two_factor_recovery_codes' => null])->save();
+                AccountSessions::revoke($user);
+                RecordAudit::write($request->user(), 'user.restored', $user, $company->id);
+            } else {
+                $user = User::create(collect($data)->only(['name', 'email', 'password'])->all());
+            }
             $user->forceFill(['must_change_password' => true])->save();
-            $company->users()->attach($user->id, ['branch_id' => $data['branch_id'] ?? null]);
-            $user->assignRole($data['role']);
+            $user->companies()->syncWithoutDetaching([$company->id => ['branch_id' => $data['branch_id'] ?? null]]);
+            $user->syncRoles($data['role']);
             RecordAudit::write($request->user(), 'user.created', $company);
 
-            return new UserResource($user);
+            return (new UserResource($user))->response()->setStatusCode(201);
         });
     }
 }

@@ -21,6 +21,8 @@ for key, required in settings.items():
     value = ','.join(dict.fromkeys(values + required))
     entry = f'{key}={value}'
     text = re.sub(rf'^{key}=.*$', lambda _: entry, text, flags=re.M) if match else text + '\n' + entry + '\n'
+entry = 'APP_FRONTEND_URL=https://drivecore.innovize-tech.com'
+text = re.sub(r'^APP_FRONTEND_URL=.*$', lambda _: entry, text, flags=re.M) if re.search(r'^APP_FRONTEND_URL=', text, re.M) else text + '\n' + entry + '\n'
 if not re.search(r'^SESSION_COOKIE=', text, re.M):
     text += '\nSESSION_COOKIE=drivecore-session\n'
 path.write_text(text)

@@ -65,8 +65,11 @@ class InvitationController extends Controller
         return DB::transaction(function () use ($r, $d, $c): JsonResponse {
             Company::whereKey($c->id)->lockForUpdate()->firstOrFail();
             $user = User::withTrashed()->where('email', $d['email'])->first();
-            abort_if($user?->trashed(), 409, 'This email belongs to a removed account. Contact a platform administrator.');
-            if (($user && $user->companies()->whereKey($c->id)->exists()) || Invitation::where('company_id', $c->id)->where('email', $d['email'])->whereNull('accepted_at')->whereNull('revoked_at')->where('expires_at', '>', now())->exists()) {
+            if ($user?->trashed()) {
+                abort_unless($r->user()->is_platform_admin || $r->user()->can('users.manage'), 403);
+                abort_if($user->is_platform_admin && ! $r->user()->is_platform_admin, 403);
+            }
+            if (($user && ! $user->trashed() && $user->companies()->whereKey($c->id)->exists()) || Invitation::where('company_id', $c->id)->where('email', $d['email'])->whereNull('accepted_at')->whereNull('revoked_at')->where('expires_at', '>', now())->exists()) {
                 throw ValidationException::withMessages(['email' => 'This account is already a member or has a pending invitation.']);
             }
             $raw = bin2hex(random_bytes(32));
@@ -127,8 +130,15 @@ class InvitationController extends Controller
         return DB::transaction(function () use ($r, $d): JsonResponse {
             $i = $this->lookup($d['token'], true);
             $user = User::withTrashed()->where('email', $i->email)->lockForUpdate()->first();
-            abort_if($user?->trashed(), 410, 'This account has been removed.');
-            if ($user) {
+            if ($user?->trashed()) {
+                abort_if($user->is_platform_admin && ! $i->inviter?->is_platform_admin, 403);
+                $details = $r->validate(['name' => ['required', 'string', 'max:120'], 'password' => ['required', 'confirmed', Password::min(10)->letters()->numbers()]]);
+                $user->restore();
+                $user->fill($details)->forceFill(['is_active' => true, 'must_change_password' => false, 'two_factor_secret' => null, 'two_factor_confirmed_at' => null, 'two_factor_recovery_codes' => null])->save();
+                AccountSessions::revoke($user);
+                $user->syncRoles($i->role);
+                RecordAudit::write($user, 'user.restored', $user, $i->company_id);
+            } elseif ($user) {
                 abort_if($user->getRoleNames()->isNotEmpty() && ! $user->hasRole($i->role), 409, 'An existing multi-company account must retain its current role.');
                 abort_unless($user->is_active, 403);
                 if (! Hash::check($d['password'], $user->password)) {

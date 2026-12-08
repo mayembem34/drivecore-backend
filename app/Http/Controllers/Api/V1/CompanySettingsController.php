@@ -23,7 +23,7 @@ class CompanySettingsController extends Controller
         $record = CompanyAccess::company($request->user(), $company);
         abort_if($request->has('require_2fa_for_privileged') && ! $request->user()->is_platform_admin && ! $request->user()->hasRole('system-administrator'), 403);
         abort_unless($request->user()->is_platform_admin || $record->pivot->branch_id === null, 403);
-        $data = $request->validate(['require_2fa_for_privileged' => ['sometimes', 'boolean'], 'require_inspection_photos' => ['sometimes', 'boolean'], 'distance_unit' => ['sometimes', Rule::in(['km', 'mi'])], 'volume_unit' => ['sometimes', Rule::in(['l', 'gal_us'])], 'fuel_efficiency_unit' => ['sometimes', Rule::in(['l_per_100km', 'km_per_l', 'mpg_us', 'mpg_uk'])], 'weight_unit' => ['sometimes', Rule::in(['kg', 'lb'])], 'vat_rate_pct' => ['sometimes', 'numeric', 'min:0', 'max:100'], 'discount_approval_threshold_pct' => ['sometimes', 'numeric', 'min:0', 'max:100']]);
+        $data = $request->validate(['currency' => ['sometimes', Rule::in(['GHC', 'USD', 'EUR'])], 'require_2fa_for_privileged' => ['sometimes', 'boolean'], 'require_inspection_photos' => ['sometimes', 'boolean'], 'distance_unit' => ['sometimes', Rule::in(['km', 'mi'])], 'volume_unit' => ['sometimes', Rule::in(['l', 'gal_us'])], 'fuel_efficiency_unit' => ['sometimes', Rule::in(['l_per_100km', 'km_per_l', 'mpg_us', 'mpg_uk'])], 'weight_unit' => ['sometimes', Rule::in(['kg', 'lb'])], 'vat_rate_pct' => ['sometimes', 'numeric', 'min:0', 'max:100'], 'discount_approval_threshold_pct' => ['sometimes', 'numeric', 'min:0', 'max:100']]);
         $record->update($data);
         RecordAudit::write($request->user(), 'company.settings_updated', $record);
 
