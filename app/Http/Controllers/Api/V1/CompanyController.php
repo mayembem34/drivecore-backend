@@ -21,7 +21,7 @@ class CompanyController extends Controller
     public function store(Request $request): RecordResource
     {
         abort_unless($request->user()->is_platform_admin, 403);
-        $data = $request->validate(['name' => ['required', 'string', 'max:255'], 'currency' => ['required', 'string', 'regex:/^[A-Z]{3}$/']]);
+        $data = $request->validate(['name' => ['required', 'string', 'max:255'], 'currency' => ['sometimes', 'string', 'regex:/^[A-Z]{3}$/']]);
 
         return DB::transaction(function () use ($request, $data): RecordResource {
             $company = Company::create($data);

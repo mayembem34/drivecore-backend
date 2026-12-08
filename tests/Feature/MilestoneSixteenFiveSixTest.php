@@ -134,7 +134,9 @@ class MilestoneSixteenFiveSixTest extends TestCase
         $this->assertSame(0, $staff->tokens()->count());
         $this->assertSame($staff->name, $message->fresh()->sender->name);
         $this->getJson('/api/v1/audit-events?company_id='.$c->id.'&action=message.sent')->assertOk()->assertJsonPath('data.0.actor_name', $staff->name);
-        $this->postJson('/api/v1/invitations', ['company_id' => $c->id, 'email' => $staff->email, 'role' => 'operations-manager'])->assertConflict();
+        Notification::fake([AccountInvitation::class]);
+        $this->postJson('/api/v1/invitations', ['company_id' => $c->id, 'email' => $staff->email, 'role' => 'operations-manager'])->assertCreated();
+        Notification::assertSentOnDemand(AccountInvitation::class);
         $this->assertDatabaseHas('audit_events', ['action' => 'user.deleted', 'subject_id' => $staff->id]);
         $this->getJson('/api/v1/users?company_id='.$c->id)->assertOk()->assertJsonCount(1, 'data');
     }

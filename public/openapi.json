@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "DriveCore Backend API",
-    "version": "0.8.0",
-    "description": "DriveCore API through all defined M10–M16.5 backend requirements: messaging, reporting, statistics, invitation-only accounts, fleet controls, credit approvals, full accounting, SRS roles, CRM, TOTP and digital fleet/procurement. M17 printing/barcodes and M18 GPS remain undefined placeholders. Company/branch scope applies throughout. Password rotation and privileged TOTP enrollment gates return 403 until completed. M16.5.6 adds native meeting signaling, scoped user removal, per-company role overrides and SMTP settings."
+    "version": "0.8.1",
+    "description": "DriveCore API through all defined M10–M16.5 backend requirements: messaging, reporting, statistics, invitation-only accounts, fleet controls, credit approvals, full accounting, SRS roles, CRM, TOTP and digital fleet/procurement. M17 printing/barcodes and M18 GPS remain undefined placeholders. Company/branch scope applies throughout. Password rotation and privileged TOTP enrollment gates return 403 until completed. M16.5.6 adds native meeting signaling, scoped user removal, per-company role overrides and SMTP settings. M16.5.8 fixes public frontend invitation/reset URLs, restores removed accounts with audit history, and exposes company currency."
   },
   "servers": [
     {
@@ -3955,7 +3955,7 @@
     "/api/v1/users": {
       "post": {
         "summary": "Create a company-scoped user",
-        "description": "Requires users.manage and whole-company access. Creates a new account only. Never sets platform-admin privileges.",
+        "description": "Requires users.manage and whole-company access. Creates an account or restores a soft-deleted account with the same ID and audit history. Active duplicate emails return 422. Restored users get a fresh password, must change it at next login, and have stale 2FA cleared. Only platform administrators may restore platform accounts.",
         "security": [
           {
             "bearerAuth": []
@@ -5457,6 +5457,14 @@
                     "type": "number",
                     "minimum": 0,
                     "maximum": 100
+                  },
+                  "currency": {
+                    "type": "string",
+                    "enum": [
+                      "GHC",
+                      "USD",
+                      "EUR"
+                    ]
                   }
                 }
               }
@@ -9344,7 +9352,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Whole-company staff administrators may invite users within their allowed roles. Restoring a removed email requires users.manage or platform administration. Active company membership and pending unexpired invitations return 422. Email links use APP_FRONTEND_URL (legacy FRONTEND_URL is supported)."
       }
     },
     "/api/v1/rate-cards": {
@@ -14836,7 +14845,8 @@
               "type": "string"
             }
           }
-        ]
+        ],
+        "description": "account_exists is false for new and soft-deleted accounts, requiring fresh name and confirmed password on acceptance."
       }
     },
     "/api/v1/invitations/accept": {
@@ -24406,8 +24416,7 @@
       "CompanyInput": {
         "type": "object",
         "required": [
-          "name",
-          "currency"
+          "name"
         ],
         "properties": {
           "name": {
@@ -24416,7 +24425,8 @@
           },
           "currency": {
             "type": "string",
-            "pattern": "^[A-Z]{3}$"
+            "pattern": "^[A-Z]{3}$",
+            "default": "GHC"
           }
         }
       },
@@ -24959,7 +24969,7 @@
           "email": {
             "type": "string",
             "format": "email",
-            "description": "Unique lowercase email."
+            "description": "Lowercase email, unique among active accounts. A soft-deleted account may be restored with the same user ID by a whole-company users.manage administrator."
           },
           "password": {
             "type": "string",
@@ -25089,6 +25099,10 @@
                     "integer",
                     "null"
                   ]
+                },
+                "currency": {
+                  "type": "string",
+                  "description": "The company currency, including for non-administrator members."
                 }
               }
             }
@@ -29459,7 +29473,7 @@
           "token",
           "password"
         ],
-        "description": "Existing accounts supply their current password. New accounts also supply name and password confirmation. Existing accounts retain compatible global roles. TOTP-enabled existing accounts receive a challenge instead of a full session."
+        "description": "Existing accounts supply their current password. New accounts also supply name and password confirmation. Existing accounts retain compatible global roles. TOTP-enabled existing accounts receive a challenge instead of a full session. Soft-deleted accounts are treated as new onboarding: name and a fresh confirmed password (minimum 10 characters, letters and numbers) are required. Restores the same user ID, resets 2FA, and synchronizes the invited role while preserving history."
       },
       "ProfileInput": {
         "type": "object",
@@ -30103,7 +30117,7 @@
   "x-integration-notes": {
     "settings_storage": "Unit preferences and privileged 2FA policy extend the existing companies settings record. No separate company_settings table is introduced.",
     "canonical_units": "km, L, kg and L/100km; currency amounts are integer minor units.",
-    "mail": "Configure FRONTEND_URL, MAIL_* and a working queue worker. Invitation tokens in queued notifications are encrypted.",
+    "mail": "Configure APP_FRONTEND_URL (legacy FRONTEND_URL remains supported), MAIL_* and a working queue worker. Invitation tokens in queued notifications are encrypted.",
     "roles": "The catalog has 10 exact SRS roles plus driver and 4 legacy aliases. Existing multi-company users retain compatible global roles; platform administration is required for incompatible global access changes.",
     "approval": "No self approval. Configured SRS approver roles apply. Accepted decisions retain exact values, actor, notes and time; threshold-gated mutations consume decisions once.",
     "deployment": "Manual deployment remains separate from merge.",

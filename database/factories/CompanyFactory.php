@@ -10,6 +10,6 @@ class CompanyFactory extends Factory
 {
     public function definition(): array
     {
-        return ['name' => fake()->company(), 'currency' => 'ZMW'];
+        return ['name' => fake()->company(), 'currency' => 'GHC'];
     }
 }
