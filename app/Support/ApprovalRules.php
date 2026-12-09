@@ -4,13 +4,29 @@ namespace App\Support;
 
 use App\Models\ApprovalRequest;
 use App\Models\ApprovalThreshold;
+use App\Models\Company;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 
 final class ApprovalRules
 {
+    /** @return array{up_to_pct: float|int, approver_role: ?string}|null */
+    public static function discountBand(int $company, int|float|string $value): ?array
+    {
+        foreach (Company::findOrFail($company)->discount_approval_bands ?? [] as $band) {
+            if (is_numeric($value) && (float) $value >= 0 && (float) $value <= (float) $band['up_to_pct']) {
+                return $band;
+            }
+        }
+
+        return null;
+    }
+
     public static function needed(int $company, string $type, int|float|string $value): bool
     {
+        if ($type === 'discount' && ($band = self::discountBand($company, $value)) !== null) {
+            return $band['approver_role'] !== null;
+        }
         $t = ApprovalThreshold::where('company_id', $company)->where('type', $type)->where('is_active', true)->first();
         if (! $t) {
             return false;

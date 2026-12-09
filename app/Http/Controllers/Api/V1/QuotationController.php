@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\RecordResource;
 use App\Models\ApprovalRequest;
 use App\Models\ApprovalThreshold;
+use App\Models\Company;
 use App\Models\Customer;
 use App\Models\Quotation;
 use App\Models\Reservation;
@@ -52,6 +53,7 @@ class QuotationController extends Controller
         return DB::transaction(function () use ($request, $data): RecordResource {
             CompanyAccess::branch($request->user(), $data['company_id'], $data['branch_id']);
             $company = CompanyAccess::company($request->user(), $data['company_id']);
+            $company = Company::whereKey($company->id)->lockForUpdate()->firstOrFail();
             CompanyAccess::scope(Customer::query(), $request->user())->where('company_id', $company->id)->where('branch_id', $data['branch_id'])->findOrFail($data['customer_id']);
             $card = isset($data['rate_card_id']) ? RatePricing::card($request->user(), $data['rate_card_id'], $company->id, $data['branch_id'], $data['customer_id']) : null;
             $vehicles = CompanyAccess::scope(Vehicle::query(), $request->user())->where('company_id', $company->id)->where('branch_id', $data['branch_id'])->whereIn('id', $data['vehicle_ids'])->orderBy('id')->lockForUpdate()->get();
@@ -68,7 +70,7 @@ class QuotationController extends Controller
             $discount = (int) round($subtotal * $discountPct / 100);
             $vat = (int) round(($subtotal - $discount) * $company->vat_rate_pct / 100);
             $threshold = ApprovalThreshold::where('company_id', $company->id)->where('type', 'discount')->where('is_active', true)->first();
-            $pending = $threshold ? ApprovalRules::needed($company->id, 'discount', $discountPct) : $discountPct > $company->discount_approval_threshold_pct;
+            $pending = ($company->discount_approval_bands || $threshold) ? ApprovalRules::needed($company->id, 'discount', $discountPct) : $discountPct > $company->discount_approval_threshold_pct;
             $record = Quotation::create(['rate_card_id' => $card?->id, 'company_id' => $company->id, 'branch_id' => $data['branch_id'], 'customer_id' => $data['customer_id'], 'created_by' => $request->user()->id, 'starts_at' => $start, 'ends_at' => $end, 'rental_days' => $days, 'status' => $pending ? 'pending_approval' : 'approved', 'discount_pct' => $discountPct, 'discount_status' => $pending ? 'pending' : 'not_required', 'subtotal_minor' => $subtotal, 'discount_minor' => $discount, 'vat_rate_pct' => $company->vat_rate_pct, 'vat_minor' => $vat, 'total_minor' => $subtotal - $discount + $vat, 'notes' => $data['notes'] ?? null]);
             foreach ($vehicles as $vehicle) {
                 $record->vehicles()->attach($vehicle->id, ['daily_rate_minor' => $card?->daily_rate_minor ?? $vehicle->daily_rate_minor, 'line_subtotal_minor' => $card ? RatePricing::total($card, $days) : $vehicle->daily_rate_minor * $days]);
