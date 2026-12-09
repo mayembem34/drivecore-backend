@@ -176,7 +176,7 @@ class CompanyPolicySettingsTest extends TestCase
         [, $company] = $this->workspace();
         $this->patchJson('/api/v1/companies/'.$company->id.'/settings', ['discount_approval_bands' => $this->bands()])->assertOk();
         $this->postJson('/api/v1/approvals', ['company_id' => $company->id, 'type' => 'discount', 'title' => 'Invalid discount', 'requested_value' => '101', 'reason' => 'Commercial request'])->assertUnprocessable()->assertJsonValidationErrors('requested_value');
-        $id = $this->postJson('/api/v1/approvals', ['company_id' => $company->id, 'type' => 'discount', 'title' => 'Discount approval', 'requested_value' => '7', 'reason' => 'Commercial request', 'discount_policy' => ['approver_role' => null]])->assertCreated()->json('data.id');
+        $id = $this->postJson('/api/v1/approvals', ['company_id' => $company->id, 'type' => 'discount', 'title' => 'Discount approval', 'requested_value' => '7', 'reason' => 'Commercial request', 'discount_policy' => ['approver_role' => null]])->assertCreated()->assertJsonPath('data.discount_policy.approver_role', 'general-manager')->json('data.id');
         $this->assertSame('general-manager', ApprovalRequest::findOrFail($id)->discount_policy['approver_role']);
         Sanctum::actingAs($this->member($company, 'general-manager'));
         $this->postJson('/api/v1/approvals/'.$id.'/approve', ['approved_value' => '20'])->assertUnprocessable()->assertJsonValidationErrors('approved_value');
