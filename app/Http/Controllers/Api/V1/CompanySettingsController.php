@@ -30,7 +30,15 @@ class CompanySettingsController extends Controller
         return DB::transaction(function () use ($request, $company, $data): JsonResponse {
             $record = Company::lockForUpdate()->findOrFail($company);
             $before = $record->only(['discount_approval_bands', 'operational_targets']);
+            if (array_key_exists('discount_approval_bands', $data)) {
+                $data['discount_approval_bands'] = array_map(fn (array $band): array => ['up_to_pct' => (float) $band['up_to_pct'], 'approver_role' => $band['approver_role']], $data['discount_approval_bands']);
+            }
             if (array_key_exists('operational_targets', $data)) {
+                foreach ($data['operational_targets'] as $key => $value) {
+                    if ($value !== null) {
+                        $data['operational_targets'][$key] = config('operational_targets.'.$key.'.integer', false) ? (int) $value : (float) $value;
+                    }
+                }
                 $data['operational_targets'] = array_replace($record->operational_targets ?? [], $data['operational_targets']);
             }
             $record->update($data);

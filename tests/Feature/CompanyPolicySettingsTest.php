@@ -60,7 +60,7 @@ class CompanyPolicySettingsTest extends TestCase
         [, $company] = $this->workspace();
         $url = '/api/v1/companies/'.$company->id.'/settings';
         $this->getJson($url)->assertOk()->assertJsonPath('data.discount_approval_bands', [])->assertJsonPath('data.operational_target_definitions.mtbf_hours.unit', 'hours');
-        $this->patchJson($url, ['discount_approval_bands' => $this->bands(), 'operational_targets' => ['fleet_availability_pct' => 90, 'mttr_hours' => 3.5, 'tier_1_triage_minutes' => 25]])->assertOk()->assertJsonPath('data.operational_targets.fleet_availability_pct', 90)->assertJsonPath('data.discount_approval_bands.1.up_to_pct', 15);
+        $this->patchJson($url, ['discount_approval_bands' => $this->bands(), 'operational_targets' => ['fleet_availability_pct' => '90', 'mttr_hours' => 3.5, 'tier_1_triage_minutes' => 25]])->assertOk()->assertJsonPath('data.operational_targets.fleet_availability_pct', 90)->assertJsonPath('data.discount_approval_bands.1.up_to_pct', 15);
         $this->patchJson($url, ['operational_targets' => ['mttr_hours' => 2, 'tier_1_triage_minutes' => null]])->assertOk()->assertJsonPath('data.operational_targets.fleet_availability_pct', 90)->assertJsonPath('data.operational_targets.mttr_hours', 2)->assertJsonPath('data.operational_targets.tier_1_triage_minutes', null);
         $this->assertSame(2, $company->fresh()->operational_targets['mttr_hours']);
         $event = AuditEvent::where('action', 'company.settings_updated')->latest('id')->firstOrFail();
