@@ -70,7 +70,7 @@ class MilestoneFourteenTest extends TestCase
         [$u,$c,$b] = $this->workspace();
         foreach ([-1, 7, 14, 30, 31] as $days) {
             Document::create(['company_id' => $c->id, 'branch_id' => $b->id, 'uploaded_by' => $u->id, 'disk' => 'local', 'path' => 'doc.pdf', 'original_name' => 'doc.pdf', 'mime_type' => 'application/pdf', 'size' => 1, 'expires_at' => now()->addDays($days), 'category' => 'insurance']);
-        } $this->getJson('/api/v1/compliance/expiries?company_id='.$c->id)->assertOk()->assertJsonPath('data.buckets', ['expired' => 1, 'd7' => 1, 'd14' => 1, 'd30' => 1, 'valid' => 1]);
+        } $this->getJson('/api/v1/compliance/expiries?company_id='.$c->id)->assertOk()->assertJsonPath('data.buckets', ['expired' => 1, 'd7' => 1, 'd15' => 1, 'd30' => 1, 'valid' => 1]);
     }
 
     public function test_configured_credit_limit_requires_a_matching_independent_approval_and_consumes_it(): void
@@ -78,7 +78,7 @@ class MilestoneFourteenTest extends TestCase
         [$u,$c,$b] = $this->workspace();
         $customer = Customer::factory()->create(['company_id' => $c->id, 'branch_id' => $b->id]);
         $this->patchJson('/api/v1/companies/'.$c->id.'/approval-thresholds', ['thresholds' => [['type' => 'credit_limit', 'threshold_minor' => 100, 'approver_role' => 'finance-manager']]])->assertOk();
-        $this->patchJson('/api/v1/customers/'.$customer->id.'/credit', ['credit_limit_minor' => 1000])->assertConflict();
+        $this->patchJson('/api/v1/customers/'.$customer->id.'/credit', ['credit_limit_minor' => 1000])->assertStatus(202);
         $id = $this->postJson('/api/v1/approvals', ['company_id' => $c->id, 'branch_id' => $b->id, 'type' => 'credit_limit', 'entity_type' => 'customer', 'entity_id' => $customer->id, 'title' => 'Credit limit', 'requested_value' => '1000', 'reason' => 'Reviewed corporate account'])->assertCreated()->json('data.id');
         $other = User::factory()->create();
         $other->assignRole('finance-manager');
@@ -101,6 +101,10 @@ class MilestoneFourteenTest extends TestCase
         $migration = require glob(database_path('migrations/*backfill_open_commercial_approval_requests.php'))[0];
         $migration->up();
         $migration->up();
+        $upgrade = require glob(database_path('migrations/*add_m17_enterprise_governance.php'))[0];
+        $upgrade->backfillSteps();
+        $upgrade->backfillSteps();
+        $this->assertDatabaseCount('approval_request_steps', 2);
         $this->assertDatabaseCount('approval_requests', 2);
         $other = User::factory()->create();
         $other->assignRole('company-admin');

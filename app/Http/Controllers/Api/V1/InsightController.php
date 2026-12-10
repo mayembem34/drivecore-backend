@@ -22,6 +22,7 @@ use App\Models\Vehicle;
 use App\Models\WorkOrder;
 use App\Support\CompanyAccess;
 use App\Support\DirectoryQuery;
+use App\Support\FleetReadiness;
 use App\Support\InsightQuery;
 use App\Support\RollupQuery;
 use Illuminate\Database\Eloquent\Builder;
@@ -64,10 +65,15 @@ class InsightController extends Controller
         }
         Gate::authorize('vehicles.view');
         $vehicles = $this->query($request, Vehicle::class);
-        $fleet = ['total' => (clone $vehicles)->count()];
-        foreach (['available', 'rented', 'maintenance', 'damaged'] as $status) {
-            $fleet[$status] = (clone $vehicles)->where('status', $status)->count();
-        } $fleet['utilization_pct'] = $fleet['total'] ? round($fleet['rented'] / $fleet['total'] * 100, 2) : 0;
+        $fleet = array_fill_keys(['total', 'on_rental', 'maintenance', 'expired_compliance', 'reserved', 'available'], 0);
+        foreach (FleetReadiness::query(clone $vehicles)->whereNotIn('status', ['sold', 'decommissioned'])->lazyById(100) as $vehicle) {
+            $fleet['total']++;
+            $fleet[FleetReadiness::fields($vehicle)['operational_readiness']]++;
+        }
+        $fleet['physical_availability_pct'] = $fleet['total'] ? round(($fleet['on_rental'] + $fleet['reserved'] + $fleet['available']) / $fleet['total'] * 100, 2) : 0;
+        $fleet['rented'] = $fleet['on_rental'];
+        $fleet['damaged'] = (clone $vehicles)->where('status', 'damaged')->count();
+        $fleet['utilization_pct'] = $fleet['total'] ? round($fleet['on_rental'] / $fleet['total'] * 100, 2) : 0;
         $pipeline = ['quotations' => $this->query($request, Quotation::class, 'created_at')->count(), 'reservations' => $this->query($request, Reservation::class, 'starts_at')->where('status', 'confirmed')->count(), 'active_rentals' => $this->query($request, Rental::class)->where('status', 'active')->count(), 'issued_invoices' => $this->query($request, Invoice::class, 'issued_at')->where('status', 'issued')->count()];
         $approvals = ['pending_discount_quotes' => $this->query($request, Quotation::class)->where('status', 'pending_approval')->count(), 'pending_purchase_orders' => $this->query($request, PurchaseOrder::class)->where('status', 'submitted')->count(), 'low_stock_parts' => $this->query($request, Part::class)->whereRaw('(SELECT COALESCE(SUM(quantity),0) FROM stock_movements WHERE stock_movements.part_id=parts.id) <= parts.min_stock')->count(), 'overdue_invoices' => $this->query($request, Invoice::class)->where('status', 'issued')->where('due_at', '<', now())->whereRaw(InvoiceController::OPEN.' > 0')->count()];
         $finance = null;

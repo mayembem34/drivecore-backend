@@ -49,7 +49,7 @@ class WorkOrderController extends Controller
     public function store(Request $request): RecordResource
     {
         Gate::authorize('work_orders.manage');
-        $data = $request->validate(['company_id' => ['required', 'integer', 'min:1'], 'branch_id' => ['required', 'integer', 'min:1'], 'vehicle_id' => ['required', 'integer', 'min:1'], 'work_order_type' => ['sometimes', 'string', 'max:32'], 'complaint' => ['nullable', 'string', 'max:10000'], 'diagnosis' => ['nullable', 'string', 'max:10000'], 'technician_name' => ['nullable', 'string', 'max:120'], 'estimate_minor' => ['nullable', 'integer', 'min:0'], 'schedule_id' => ['nullable', 'integer', 'min:1'], 'title' => ['required', 'string', 'max:255'], 'due_at' => ['required', 'date'], 'labour_cost_minor' => ['sometimes', 'integer', 'min:0', 'max:1000000000000'], 'notes' => ['sometimes', 'nullable', 'string', 'max:10000']]);
+        $data = $request->validate(['out_of_budget' => ['sometimes', 'boolean'], 'company_id' => ['required', 'integer', 'min:1'], 'branch_id' => ['required', 'integer', 'min:1'], 'vehicle_id' => ['required', 'integer', 'min:1'], 'work_order_type' => ['sometimes', 'string', 'max:32'], 'complaint' => ['nullable', 'string', 'max:10000'], 'diagnosis' => ['nullable', 'string', 'max:10000'], 'technician_name' => ['nullable', 'string', 'max:120'], 'estimate_minor' => ['nullable', 'integer', 'min:0'], 'schedule_id' => ['nullable', 'integer', 'min:1'], 'title' => ['required', 'string', 'max:255'], 'due_at' => ['required', 'date'], 'labour_cost_minor' => ['sometimes', 'integer', 'min:0', 'max:1000000000000'], 'notes' => ['sometimes', 'nullable', 'string', 'max:10000']]);
         CompanyAccess::branch($request->user(), $data['company_id'], $data['branch_id']);
         CompanyAccess::scope(Vehicle::query(), $request->user())->where('company_id', $data['company_id'])->where('branch_id', $data['branch_id'])->findOrFail($data['vehicle_id']);
         if (isset($data['schedule_id'])) {
@@ -66,7 +66,7 @@ class WorkOrderController extends Controller
         $visible = WorkshopAccess::query($request->user(), 'manage')->findOrFail($work_order);
         $rules = ['complaint' => ['sometimes', 'nullable', 'string', 'max:10000'], 'diagnosis' => ['sometimes', 'nullable', 'string', 'max:10000'], 'technician_name' => ['sometimes', 'nullable', 'string', 'max:120'], 'notes' => ['sometimes', 'nullable', 'string', 'max:10000']];
         if ($request->user()->can('work_orders.manage')) {
-            $rules += ['assigned_to_user_id' => ['sometimes', 'nullable', 'integer', 'min:1'], 'estimate_minor' => ['sometimes', 'nullable', 'integer', 'between:0,1000000000000']];
+            $rules += ['out_of_budget' => ['sometimes', 'boolean'], 'assigned_to_user_id' => ['sometimes', 'nullable', 'integer', 'min:1'], 'estimate_minor' => ['sometimes', 'nullable', 'integer', 'between:0,1000000000000']];
         } else {
             $request->validate(['assigned_to_user_id' => ['prohibited'], 'estimate_minor' => ['prohibited']]);
         }
@@ -102,7 +102,7 @@ class WorkOrderController extends Controller
             Gate::authorize('update', $record);
             if ($action === 'start') {
                 abort_unless($record->status === 'open', 409);
-                abort_if($vehicle->status === 'rented' || Reservation::where('vehicle_id', $vehicle->id)->where('status', 'confirmed')->where('ends_at', '>', now())->exists() || WorkOrder::where('vehicle_id', $vehicle->id)->where('status', 'in_progress')->whereKeyNot($record->id)->exists(), 409, 'Vehicle is rented, reserved, or already in maintenance.');
+                abort_if($vehicle->status === 'rented' || Reservation::where('vehicle_id', $vehicle->id)->whereIn('status', ['confirmed', 'pending_payment'])->where('ends_at', '>', now())->exists() || WorkOrder::where('vehicle_id', $vehicle->id)->where('status', 'in_progress')->whereKeyNot($record->id)->exists(), 409, 'Vehicle is rented, reserved, or already in maintenance.');
                 ApprovalRules::check($request->user(), $record, 'vehicle_repair', 'work_order', (int) ($record->estimate_minor ?? 0), $data['approval_request_id'] ?? null);
                 $record->update(['status' => 'in_progress', 'started_at' => now()]);
                 $vehicle->update(['status' => 'maintenance']);

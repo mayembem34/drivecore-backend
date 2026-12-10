@@ -6,8 +6,9 @@ use App\Actions\RecordAudit;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\RecordResource;
 use App\Models\ApprovalRequest;
-use App\Models\ApprovalThreshold;
+use App\Models\CreditNote;
 use App\Models\Customer;
+use App\Models\FixedAsset;
 use App\Models\Invoice;
 use App\Models\PurchaseOrder;
 use App\Models\Quotation;
@@ -25,13 +26,13 @@ use Illuminate\Validation\ValidationException;
 
 class ApprovalController extends Controller
 {
-    public const TYPES = ['discount', 'credit_limit', 'vehicle_repair', 'purchase', 'refund_writeoff', 'contract_amendment', 'vehicle_disposal'];
+    public const TYPES = ['discount', 'credit_limit', 'vehicle_repair', 'purchase', 'refund_writeoff', 'contract_amendment', 'vehicle_disposal', 'commission_payout'];
 
-    public const TARGETS = ['customer' => Customer::class, 'invoice' => Invoice::class, 'quotation' => Quotation::class, 'rental' => Rental::class, 'vehicle' => Vehicle::class, 'work_order' => WorkOrder::class, 'purchase_order' => PurchaseOrder::class];
+    public const TARGETS = ['customer' => Customer::class, 'invoice' => Invoice::class, 'quotation' => Quotation::class, 'rental' => Rental::class, 'vehicle' => Vehicle::class, 'work_order' => WorkOrder::class, 'purchase_order' => PurchaseOrder::class, 'credit_note' => CreditNote::class, 'fixed_asset' => FixedAsset::class];
 
     public function index(Request $r): AnonymousResourceCollection
     {
-        return RecordResource::collection(DirectoryQuery::apply($r, CompanyAccess::scope(ApprovalRequest::query(), $r->user()), ['title', 'reason'], ['type' => self::TYPES, 'status' => ['pending', 'approved', 'rejected', 'cancelled']])->orderByDesc('id')->paginate(25)->withQueryString());
+        return RecordResource::collection(DirectoryQuery::apply($r, CompanyAccess::scope(ApprovalRequest::query(), $r->user()), ['title', 'reason'], ['type' => self::TYPES, 'status' => ['pending', 'approved', 'rejected', 'cancelled']])->with('steps')->orderByDesc('id')->paginate(25)->withQueryString());
     }
 
     public function store(Request $r): RecordResource
@@ -51,10 +52,13 @@ class ApprovalController extends Controller
             abort_unless($record->company_id === $c->id && ($record->branch_id ?? null) === ($d['branch_id'] ?? null), 404);
             Gate::authorize('view', $record);
         }
-        $a = ApprovalRequest::create($d + ['requester_id' => $r->user()->id]);
-        RecordAudit::write($r->user(), 'approval.requested', $a);
 
-        return new RecordResource($a->refresh());
+        return DB::transaction(function () use ($r, $d): RecordResource {
+            $a = ApprovalRequest::create($d + ['requester_id' => $r->user()->id]);
+            RecordAudit::write($r->user(), 'approval.requested', $a);
+
+            return new RecordResource($a->refresh());
+        }, 3);
     }
 
     public function decide(Request $r, int $id, string $action): RecordResource
@@ -66,9 +70,10 @@ class ApprovalController extends Controller
             $a = ApprovalRequest::lockForUpdate()->findOrFail($id);
             abort_if($a->requester_id === $r->user()->id, 403, 'A different approver must make this decision.');
             abort_unless($a->status === 'pending', 409);
-            $threshold = ApprovalThreshold::where('company_id', $a->company_id)->where('type', $a->type)->where('is_active', true)->first();
-            $requiredRole = $a->discount_policy !== null ? $a->discount_policy['approver_role'] : $threshold?->approver_role;
-            abort_if($requiredRole && ! $r->user()->is_platform_admin && ! $r->user()->hasRole($requiredRole), 403, 'This approval requires the configured approver role.');
+            $step = DB::table('approval_request_steps')->where('approval_request_id', $a->id)->where('step_order', $a->current_step_order)->lockForUpdate()->first();
+            abort_unless($step && $step->status === 'pending', 409);
+            abort_if($step->role && ! $r->user()->is_platform_admin && ! $r->user()->hasRole($step->role), 403, 'This approval requires the active step role.');
+            abort_if(DB::table('approval_request_steps')->where('approval_request_id', $a->id)->where('status', 'approved')->where('approver_id', $r->user()->id)->exists(), 403, 'Each stage requires a different approver.');
             if ($action === 'approve' && $a->type !== 'contract_amendment') {
                 $value = $d['approved_value'] ?? $a->requested_value;
                 if (! is_numeric($value) || (float) $value < 0 || (float) $value > ($a->type === 'discount' ? 100 : 9007199254740991) || ($a->type !== 'discount' && ! ctype_digit($value))) {
@@ -78,7 +83,22 @@ class ApprovalController extends Controller
             if ($action === 'approve' && $a->discount_policy !== null && (float) ($d['approved_value'] ?? $a->requested_value) !== (float) $a->requested_value) {
                 throw ValidationException::withMessages(['approved_value' => 'The approved discount must match the requested discount.']);
             }
-            $a->update(['status' => $action === 'approve' ? 'approved' : 'rejected', 'approver_id' => $r->user()->id, 'approved_value' => $action === 'approve' ? ($d['approved_value'] ?? $a->requested_value) : null, 'decision_notes' => $d['decision_notes'] ?? null, 'decided_at' => now()]);
+            if ($action === 'approve' && DB::table('approval_request_steps')->where('approval_request_id', $a->id)->count() > 1 && (string) ($d['approved_value'] ?? $a->requested_value) !== $a->requested_value) {
+                throw ValidationException::withMessages(['approved_value' => 'All stages must approve the exact requested value.']);
+            }
+            DB::table('approval_request_steps')->where('id', $step->id)->update(['status' => $action === 'approve' ? 'approved' : 'rejected', 'approver_id' => $r->user()->id, 'decided_at' => now(), 'notes' => $d['decision_notes'] ?? null, 'updated_at' => now()]);
+            $next = DB::table('approval_request_steps')->where('approval_request_id', $a->id)->where('status', 'pending')->orderBy('step_order')->first();
+            $metadata = ['step_order' => $step->step_order, 'required_role' => $step->role, 'platform_break_glass' => (bool) $r->user()->is_platform_admin];
+            if ($action === 'approve' && $next) {
+                $a->update(['current_step_order' => $next->step_order, 'required_role' => $next->role]);
+                RecordAudit::write($r->user(), 'approval.step_approved', $a, metadata: $metadata);
+
+                return new RecordResource($a);
+            }
+            if ($action !== 'approve') {
+                DB::table('approval_request_steps')->where('approval_request_id', $a->id)->where('status', 'pending')->update(['status' => 'skipped', 'updated_at' => now()]);
+            }
+            $a->update(['required_role' => null, 'current_step_order' => null, 'status' => $action === 'approve' ? 'approved' : 'rejected', 'approver_id' => $r->user()->id, 'approved_value' => $action === 'approve' ? ($d['approved_value'] ?? $a->requested_value) : null, 'decision_notes' => $d['decision_notes'] ?? null, 'decided_at' => now()]);
             if ($a->type === 'discount' && $a->entity_type === 'quotation') {
                 $quote = Quotation::where('company_id', $a->company_id)->where('branch_id', $a->branch_id)->lockForUpdate()->findOrFail($a->entity_id);
                 abort_unless($quote->status === 'pending_approval', 409);
@@ -91,7 +111,19 @@ class ApprovalController extends Controller
                 abort_if($action === 'approve' && (int) $a->approved_value !== $po->total_minor, 422);
                 $po->update(['status' => $action === 'approve' ? 'approved' : 'draft', 'approved_by' => $action === 'approve' ? $r->user()->id : null, 'approved_at' => $action === 'approve' ? now() : null]);
             }
-            RecordAudit::write($r->user(), 'approval.'.$a->status, $a);
+            if ($action !== 'approve' && $a->entity_type === 'credit_note') {
+                CreditNote::where('company_id', $a->company_id)->whereKey($a->entity_id)->where('approval_request_id', $a->id)->where('status', 'pending_approval')->update(['status' => 'rejected']);
+            }
+            if ($action !== 'approve' && $a->entity_type === 'fixed_asset') {
+                FixedAsset::where('company_id', $a->company_id)->whereKey($a->entity_id)->where('disposal_approval_id', $a->id)->where('status', 'pending_disposal')->update(['status' => 'active']);
+            }
+            if ($a->type === 'credit_limit' && $a->entity_type === 'customer' && $action === 'approve' && isset($a->policy_context['credit_change'])) {
+                $customer = Customer::where('company_id', $a->company_id)->where('branch_id', $a->branch_id)->lockForUpdate()->findOrFail($a->entity_id);
+                $customer->update($a->policy_context['credit_change']);
+                $a->update(['applied_at' => now()]);
+                RecordAudit::write($r->user(), 'customer.credit_updated', $customer);
+            }
+            RecordAudit::write($r->user(), 'approval.'.$a->status, $a, metadata: $metadata);
 
             return new RecordResource($a);
         }, 3);

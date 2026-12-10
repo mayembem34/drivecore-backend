@@ -25,8 +25,6 @@ use Spatie\Permission\Models\Role;
 
 class UserController extends Controller
 {
-    private const ROLES = ['ceo', 'general-manager', 'business-accounts-manager', 'operations-manager', 'maintenance-manager', 'finance-manager', 'credit-control-manager', 'hr-admin-manager', 'mechanic-technician', 'system-administrator', 'company-admin', 'operations', 'finance', 'viewer', 'driver'];
-
     private function workspace(Request $request): Company
     {
         $request->validate(['company_id' => ['required', 'integer', 'min:1']]);
@@ -39,7 +37,7 @@ class UserController extends Controller
     public function index(Request $request): AnonymousResourceCollection
     {
         $company = $this->workspace($request);
-        $data = $request->validate(['branch_id' => ['sometimes', 'integer', 'min:1'], 'role' => ['sometimes', Rule::in(self::ROLES)], 'is_active' => ['sometimes', 'boolean'], 'q' => ['sometimes', 'nullable', 'string', 'max:100'], 'page' => ['sometimes', 'integer', 'min:1', 'max:1000000']]);
+        $data = $request->validate(['branch_id' => ['sometimes', 'integer', 'min:1'], 'role' => ['sometimes', Rule::in(RoleCatalog::all())], 'is_active' => ['sometimes', 'boolean'], 'q' => ['sometimes', 'nullable', 'string', 'max:100'], 'page' => ['sometimes', 'integer', 'min:1', 'max:1000000']]);
         if (isset($data['branch_id'])) {
             CompanyAccess::branch($request->user(), $company->id, $data['branch_id']);
         }
@@ -72,13 +70,13 @@ class UserController extends Controller
     {
         $company = $this->workspace($request);
 
-        return response()->json(['data' => Role::where('guard_name', 'web')->whereIn('name', self::ROLES)->with('permissions')->orderBy('name')->get()->map(fn (Role $role) => ['name' => $role->name, 'permissions' => CompanyPermissions::role($role->name, $company->id), 'is_customized' => DB::table('company_role_permissions')->where('company_id', $company->id)->where('role_name', $role->name)->exists()])]);
+        return response()->json(['data' => Role::where('guard_name', 'web')->whereIn('name', RoleCatalog::assignable())->with('permissions')->orderBy('name')->get()->map(fn (Role $role) => ['name' => $role->name, 'permissions' => CompanyPermissions::role($role->name, $company->id), 'is_customized' => DB::table('company_role_permissions')->where('company_id', $company->id)->where('role_name', $role->name)->exists()])]);
     }
 
     public function update(Request $request, int $user): ManagedUserResource
     {
         $company = $this->workspace($request);
-        $data = $request->validate(['branch_id' => ['sometimes', 'nullable', 'integer', 'min:1'], 'role' => ['sometimes', Rule::in(self::ROLES)], 'is_active' => ['sometimes', 'boolean']]);
+        $data = $request->validate(['branch_id' => ['sometimes', 'nullable', 'integer', 'min:1'], 'role' => ['sometimes', Rule::in(RoleCatalog::all())], 'is_active' => ['sometimes', 'boolean']]);
         if (isset($data['branch_id'])) {
             CompanyAccess::branch($request->user(), $company->id, $data['branch_id']);
         }
@@ -140,7 +138,7 @@ class UserController extends Controller
 
     public function store(Request $request): JsonResponse
     {
-        $data = $request->validate(['company_id' => ['required', 'integer'], 'branch_id' => ['nullable', 'integer'], 'name' => ['required', 'string', 'max:255'], 'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->withoutTrashed(), 'lowercase'], 'password' => ['required', 'confirmed', Password::min(10)->letters()->numbers()], 'role' => ['required', Rule::in(self::ROLES)]]);
+        $data = $request->validate(['company_id' => ['required', 'integer'], 'branch_id' => ['nullable', 'integer'], 'name' => ['required', 'string', 'max:255'], 'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->withoutTrashed(), 'lowercase'], 'password' => ['required', 'confirmed', Password::min(10)->letters()->numbers()], 'role' => ['required', Rule::in(RoleCatalog::all())]]);
         RoleCatalog::canAssign($request, $data['role']);
         $company = CompanyAccess::company($request->user(), $data['company_id']);
         abort_unless($request->user()->is_platform_admin || $company->pivot->branch_id === null, 403);

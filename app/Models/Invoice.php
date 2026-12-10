@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Invoice extends Model
 {
-    protected $fillable = ['company_id', 'branch_id', 'customer_id', 'custom_customer_name', 'custom_customer_email', 'custom_customer_phone', 'rental_id', 'created_by', 'invoice_number', 'status', 'due_at', 'issued_at', 'voided_at', 'discount_pct', 'subtotal_minor', 'discount_minor', 'vat_rate_pct', 'vat_minor', 'total_minor', 'notes'];
+    protected $fillable = ['reservation_id', 'company_id', 'branch_id', 'customer_id', 'custom_customer_name', 'custom_customer_email', 'custom_customer_phone', 'rental_id', 'created_by', 'invoice_number', 'status', 'due_at', 'issued_at', 'voided_at', 'discount_pct', 'subtotal_minor', 'discount_minor', 'vat_rate_pct', 'vat_minor', 'total_minor', 'notes'];
 
     protected function casts(): array
     {

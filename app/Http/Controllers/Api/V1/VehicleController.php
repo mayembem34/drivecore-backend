@@ -58,7 +58,7 @@ class VehicleController extends Controller
             if (isset($data['odometer']) && $data['odometer'] < $record->odometer) {
                 throw ValidationException::withMessages(['odometer' => 'Odometer cannot decrease.']);
             }
-            if (isset($data['status']) && $data['status'] !== 'available' && Reservation::where('vehicle_id', $record->id)->where('status', 'confirmed')->where('ends_at', '>', now())->exists()) {
+            if (isset($data['status']) && $data['status'] !== 'available' && Reservation::where('vehicle_id', $record->id)->whereIn('status', ['confirmed', 'pending_payment'])->where('ends_at', '>', now())->exists()) {
                 abort(409, 'Cancel pending reservations before restricting this vehicle.');
             }
             Validator::make($data, ['registration' => [Rule::unique('vehicles')->where('company_id', $record->company_id)->ignore($record->id)]])->validate();

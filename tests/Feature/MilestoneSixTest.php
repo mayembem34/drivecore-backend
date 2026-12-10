@@ -184,7 +184,7 @@ class MilestoneSixTest extends TestCase
         Storage::fake('local');
         [$actor, $company, $branch] = $this->workspace();
         $rental = $this->rental($actor, $company, $branch);
-        $data = ['company_id' => (string) $company->id, 'branch_id' => (string) $branch->id, 'entity_type' => 'rental', 'entity_id' => (string) $rental->id, 'expires_at' => now()->addDay()->toIso8601String(), 'file' => UploadedFile::fake()->image('inspection.jpg')];
+        $data = ['company_id' => (string) $company->id, 'branch_id' => (string) $branch->id, 'entity_type' => 'rental', 'entity_id' => (string) $rental->id, 'expires_at' => now()->addDay()->toIso8601String(), 'category' => 'other', 'file' => UploadedFile::fake()->image('inspection.jpg')];
         $id = $this->postJson('/api/v1/documents', $data)->assertCreated()->assertJsonPath('data.company_id', $company->id)->assertJsonPath('data.entity_id', $rental->id)->assertJsonMissingPath('data.path')->json('data.id');
         $download = $this->get('/api/v1/documents/'.$id)->assertOk()->assertDownload()->assertHeader('X-Content-Type-Options', 'nosniff');
         $this->assertStringContainsString('no-store', $download->headers->get('Cache-Control'));

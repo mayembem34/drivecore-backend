@@ -8,7 +8,12 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Reservation extends Model
 {
-    protected $fillable = ['company_id', 'branch_id', 'customer_id', 'vehicle_id', 'created_by', 'starts_at', 'ends_at', 'status'];
+    protected $fillable = ['rate_card_id', 'rate_card_snapshot', 'reservation_value_minor', 'required_deposit_minor', 'company_id', 'branch_id', 'customer_id', 'vehicle_id', 'created_by', 'starts_at', 'ends_at', 'status'];
+
+    public function upfrontInvoice(): HasOne
+    {
+        return $this->hasOne(Invoice::class);
+    }
 
     public function customer(): BelongsTo
     {
@@ -27,6 +32,6 @@ class Reservation extends Model
 
     protected function casts(): array
     {
-        return ['starts_at' => 'immutable_datetime', 'ends_at' => 'immutable_datetime'];
+        return ['rate_card_snapshot' => 'array', 'reservation_value_minor' => 'integer', 'required_deposit_minor' => 'integer', 'starts_at' => 'immutable_datetime', 'ends_at' => 'immutable_datetime'];
     }
 }

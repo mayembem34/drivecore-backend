@@ -11,7 +11,7 @@ class Company extends Model
 {
     use HasFactory;
 
-    protected $attributes = ['currency' => 'GHC'];
+    protected $attributes = ['currency' => 'GHC', 'require_2fa_for_privileged' => true];
 
     protected $fillable = ['discount_approval_bands', 'operational_targets', 'require_2fa_for_privileged', 'require_inspection_photos', 'distance_unit', 'volume_unit', 'fuel_efficiency_unit', 'weight_unit', 'name', 'currency', 'vat_rate_pct', 'discount_approval_threshold_pct'];
 

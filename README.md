@@ -53,8 +53,9 @@ orders also use the shared approval engine. A returned rental creates a draft in
 it is not financial closure. Financial values use integer minor units; stored distances,
 fuel and weights use km, L and kg, with efficiency in L/100km.
 
-M17 printing/barcode scanning and M18 GPS are undefined placeholders and remain out of
-scope. Offline synchronization and external-provider activation are separate work.
+The December 2026 consolidated requirements supersede the earlier milestone placeholders.
+M17 is enterprise governance; M18–M20 cover CMMS, lease execution, settlement, commissions,
+reporting, disposal, telematics and scanning, and are implemented separately. Offline synchronization and external-provider activation are separate work.
 There is no destructive business-record delete API (personal/shared saved views can be deleted).
 
 ## Tests and CI
@@ -207,3 +208,39 @@ multi-company accounts. Disabled settings fall back to global mail. Queue worker
 must run for invitations/resets. Testing sends synchronously to `to_email`, records
 its result and confirms SMTP acceptance only; actual provider delivery must be
 verified with the organisation's real credentials. Never commit those credentials.
+
+### Enterprise governance (M17)
+
+Run migrations and `php artisan db:seed --class=RolePermissionSeeder --force`. The upgrade
+adds missing SOP approval types without replacing existing configured types or discount
+bands. Pending legacy requests retain their original single-stage approver; new requests
+snapshot their ordered stages. Admins can replace tiers per approval type through the
+existing approval-thresholds endpoint. Ordinary discount bands and operational targets
+remain configurable through company settings. Custom terms require Legal then GM review.
+
+New companies default to privileged MFA enforcement; existing company choices are preserved.
+The role directory exposes 20 active roles. Internal auditors retain read-only access and
+external dealer engineers can change only assigned work orders.
+
+The migration prices existing unbilled commitments and creates draft upfront invoices
+for existing retail reservations that have not been handed over; active rentals remain active.
+Customers require KYC clearance before booking/conversion/handover. Existing customers
+start pending at rollout: credit control or Legal must attest the required individual or
+corporate checklist and executed guarantor. Registry checks are recorded attestations.
+Guarantor ID numbers are encrypted and visible only to credit control/Legal. Credit changes
+requiring approval return HTTP 202 and apply only after the final independent stage.
+
+Retail (zero payment terms) reservations hold capacity as `pending_payment` and create a
+draft upfront invoice. Finance issues and receives payment using existing invoice APIs.
+Create a draft rental to collect its deposit, then call reservation `confirm-payment`.
+Confirmation and handover inspect actual invoice payments and held deposit, rather than
+client-supplied payment flags. Upfront base charges are excluded from the return invoice.
+Corporate booking exposure includes issued AR and existing unbilled reservation commitments.
+Uncleared customers, credit holds/excess, expired vehicle compliance and unavailable
+physical vehicles return HTTP 409. Compliance dates expiring today remain valid today.
+
+The dashboard exposes five disjoint fleet buckets and physical availability; retired
+vehicles are excluded. Compliance expiry output uses `d15`; `d14` remains a query alias.
+Uploads with an expiry require an explicit document category. See OpenAPI 0.9.0 for the
+request/response contract and failure responses. Frontend integration and production
+deployment are separate from this backend change.

@@ -11,6 +11,7 @@ use App\Models\Rental;
 use App\Models\WorkOrder;
 use App\Support\CompanyAccess;
 use App\Support\DirectoryQuery;
+use App\Support\FleetReadiness;
 use App\Support\InsightQuery;
 use App\Support\RollupQuery;
 use Illuminate\Http\JsonResponse;
@@ -63,7 +64,7 @@ class StatsController extends Controller
         }
         $summary = DB::query()->fromSub((clone $q)->reorder(), 'rollups')->selectRaw('COUNT(*) AS total_vehicles,AVG(utilization_pct) AS avg_utilization_pct,SUM(CASE WHEN idle_days>14 THEN 1 ELSE 0 END) AS idle_over_14d_count,SUM(CASE WHEN daily_rate_minor=0 THEN 1 ELSE 0 END) AS unpriced_count,SUM(net_roi_minor) AS total_net_roi_minor')->first();
 
-        return RecordResource::collection($q->orderBy('id')->paginate(25)->withQueryString())->additional(['meta' => ['summary' => ['total_vehicles' => (int) $summary->total_vehicles, 'avg_utilization_pct' => round((float) $summary->avg_utilization_pct, 2), 'idle_over_14d_count' => (int) $summary->idle_over_14d_count, 'unpriced_count' => (int) $summary->unpriced_count, 'total_net_roi_minor' => $r->user()->can('invoices.view') ? (int) $summary->total_net_roi_minor : null]]]);
+        return RecordResource::collection(FleetReadiness::query($q)->orderBy('id')->paginate(25)->withQueryString())->additional(['meta' => ['summary' => ['total_vehicles' => (int) $summary->total_vehicles, 'avg_utilization_pct' => round((float) $summary->avg_utilization_pct, 2), 'idle_over_14d_count' => (int) $summary->idle_over_14d_count, 'unpriced_count' => (int) $summary->unpriced_count, 'total_net_roi_minor' => $r->user()->can('invoices.view') ? (int) $summary->total_net_roi_minor : null]]]);
     }
 
     public function branches(Request $r): JsonResponse

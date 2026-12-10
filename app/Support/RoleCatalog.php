@@ -7,9 +7,14 @@ use Illuminate\Http\Request;
 
 final class RoleCatalog
 {
-    public const SRS = ['ceo', 'general-manager', 'business-accounts-manager', 'operations-manager', 'maintenance-manager', 'finance-manager', 'credit-control-manager', 'hr-admin-manager', 'mechanic-technician', 'system-administrator'];
+    public const SRS = ['ceo', 'general-manager', 'business-accounts-manager', 'operations-manager', 'maintenance-manager', 'finance-manager', 'credit-control-manager', 'hr-admin-manager', 'mechanic-technician', 'system-administrator', 'board-member', 'coo', 'legal-compliance', 'internal-auditor', 'commercial-manager', 'maintenance-planner', 'hse-officer', 'storekeeper', 'external-dealer-engineer'];
 
-    public const PRIVILEGED = ['ceo', 'general-manager', 'finance-manager', 'credit-control-manager', 'system-administrator', 'company-admin', 'finance'];
+    public const PRIVILEGED = ['ceo', 'general-manager', 'finance-manager', 'credit-control-manager', 'system-administrator', 'company-admin', 'finance', 'board-member', 'coo', 'legal-compliance', 'internal-auditor'];
+
+    public static function assignable(): array
+    {
+        return array_merge(self::SRS, ['driver']);
+    }
 
     public static function all(): array
     {
