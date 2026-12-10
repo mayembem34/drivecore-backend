@@ -326,4 +326,16 @@ class MilestoneSeventeenTest extends TestCase
         $approval = $this->postJson('/api/v1/approvals', ['company_id' => $company->id, 'branch_id' => $branch->id, 'type' => 'vehicle_repair', 'entity_type' => 'work_order', 'entity_id' => $workOrder, 'title' => 'Repair', 'requested_value' => '100', 'reason' => 'Out of budget', 'policy_context' => ['out_of_budget' => false], 'approver_chain' => ['system-administrator']])->assertCreated()->json('data.steps');
         $this->assertSame(['maintenance-manager', 'general-manager', 'coo'], array_column($approval, 'role'));
     }
+
+    public function test_payment_terms_cannot_bypass_approval_and_credit_holds_apply_immediately(): void
+    {
+        [$company, $branch] = $this->workspace();
+        [$customer] = $this->booking($company, $branch, ['credit_limit_minor' => 1000]);
+        $url = '/api/v1/customers/'.$customer->id.'/credit';
+        $this->patchJson($url, ['payment_terms_days' => 90, 'approval_request_id' => 999999])->assertConflict();
+        $this->assertSame(30, $customer->fresh()->payment_terms_days);
+        $this->patchJson($url, ['payment_terms_days' => 90, 'is_on_credit_hold' => true, 'credit_hold_reason' => 'Review required'])->assertStatus(202)->assertJsonPath('data.is_on_credit_hold', true);
+        $this->assertSame(30, $customer->fresh()->payment_terms_days);
+        $this->assertTrue($customer->fresh()->is_on_credit_hold);
+    }
 }
