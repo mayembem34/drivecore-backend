@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Actions\RecordInspection;
+use App\Models\ApprovalRequest;
 use App\Models\Customer;
 use App\Models\FixedAsset;
 use App\Models\Invoice;
@@ -25,6 +26,9 @@ class RecordResource extends JsonResource
     public function toArray(Request $request): array
     {
         $data = $this->resource->only(array_diff(array_merge(['id', 'created_at', 'updated_at'], $this->resource->getFillable()), ['disk', 'path']));
+        if ($this->resource instanceof ApprovalRequest) {
+            $data['discount_policy'] = $this->resource->discount_policy;
+        }
         if ($this->resource instanceof Customer && array_key_exists('rental_count', $this->resource->getAttributes()) && ($request->boolean('include_stats') || $request->is('api/v1/stats/*'))) {
             $data['stats'] = RollupQuery::customerStats($this->resource, $request->user()->can('invoices.view'));
         }

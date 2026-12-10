@@ -37,6 +37,9 @@ class ApprovalController extends Controller
     public function store(Request $r): RecordResource
     {
         $d = $r->validate(['company_id' => ['required', 'integer', 'min:1'], 'branch_id' => ['nullable', 'integer', 'min:1'], 'type' => ['required', Rule::in(self::TYPES)], 'entity_type' => ['nullable', 'required_with:entity_id', Rule::in(array_keys(self::TARGETS))], 'entity_id' => ['nullable', 'required_with:entity_type', 'integer', 'min:1'], 'title' => ['required', 'string', 'max:160'], 'previous_value' => ['nullable', 'string', 'max:120'], 'requested_value' => ['required', 'string', 'max:120'], 'reason' => ['required', 'string', 'max:10000']]);
+        if ($d['type'] === 'discount') {
+            $r->validate(['requested_value' => ['required', 'numeric', 'between:0,100']]);
+        }
         $c = CompanyAccess::company($r->user(), $d['company_id']);
         if (isset($d['branch_id'])) {
             CompanyAccess::branch($r->user(), $c->id, $d['branch_id']);
@@ -64,12 +67,16 @@ class ApprovalController extends Controller
             abort_if($a->requester_id === $r->user()->id, 403, 'A different approver must make this decision.');
             abort_unless($a->status === 'pending', 409);
             $threshold = ApprovalThreshold::where('company_id', $a->company_id)->where('type', $a->type)->where('is_active', true)->first();
-            abort_if($threshold && ! $r->user()->is_platform_admin && ! $r->user()->hasRole($threshold->approver_role), 403, 'This approval requires the configured approver role.');
+            $requiredRole = $a->discount_policy !== null ? $a->discount_policy['approver_role'] : $threshold?->approver_role;
+            abort_if($requiredRole && ! $r->user()->is_platform_admin && ! $r->user()->hasRole($requiredRole), 403, 'This approval requires the configured approver role.');
             if ($action === 'approve' && $a->type !== 'contract_amendment') {
                 $value = $d['approved_value'] ?? $a->requested_value;
                 if (! is_numeric($value) || (float) $value < 0 || (float) $value > ($a->type === 'discount' ? 100 : 9007199254740991) || ($a->type !== 'discount' && ! ctype_digit($value))) {
                     throw ValidationException::withMessages(['approved_value' => 'Provide a valid non-negative approval value.']);
                 }
+            }
+            if ($action === 'approve' && $a->discount_policy !== null && (float) ($d['approved_value'] ?? $a->requested_value) !== (float) $a->requested_value) {
+                throw ValidationException::withMessages(['approved_value' => 'The approved discount must match the requested discount.']);
             }
             $a->update(['status' => $action === 'approve' ? 'approved' : 'rejected', 'approver_id' => $r->user()->id, 'approved_value' => $action === 'approve' ? ($d['approved_value'] ?? $a->requested_value) : null, 'decision_notes' => $d['decision_notes'] ?? null, 'decided_at' => now()]);
             if ($a->type === 'discount' && $a->entity_type === 'quotation') {

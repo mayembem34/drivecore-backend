@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "DriveCore Backend API",
-    "version": "0.8.1",
+    "version": "0.8.2",
     "description": "DriveCore API through all defined M10–M16.5 backend requirements: messaging, reporting, statistics, invitation-only accounts, fleet controls, credit approvals, full accounting, SRS roles, CRM, TOTP and digital fleet/procurement. M17 printing/barcodes and M18 GPS remain undefined placeholders. Company/branch scope applies throughout. Password rotation and privileged TOTP enrollment gates return 403 until completed. M16.5.6 adds native meeting signaling, scoped user removal, per-company role overrides and SMTP settings. M16.5.8 fixes public frontend invitation/reset URLs, restores removed accounts with audit history, and exposes company currency."
   },
   "servers": [
@@ -5465,6 +5465,17 @@
                       "USD",
                       "EUR"
                     ]
+                  },
+                  "discount_approval_bands": {
+                    "type": "array",
+                    "maxItems": 20,
+                    "items": {
+                      "$ref": "#/components/schemas/DiscountApprovalBand"
+                    },
+                    "description": "An empty array uses existing company/approval-threshold discount rules. Configured bands take precedence for new discount requests. Pending band-based approvals retain their captured approver role."
+                  },
+                  "operational_targets": {
+                    "$ref": "#/components/schemas/OperationalTargets"
                   }
                 }
               }
@@ -26577,6 +26588,41 @@
             "type": "number",
             "minimum": 0,
             "maximum": 100
+          },
+          "discount_approval_bands": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "$ref": "#/components/schemas/DiscountApprovalBand"
+            },
+            "description": "An empty array uses existing company/approval-threshold discount rules. Configured bands take precedence for new discount requests. Pending band-based approvals retain their captured approver role."
+          },
+          "operational_targets": {
+            "$ref": "#/components/schemas/OperationalTargets"
+          },
+          "operational_target_definitions": {
+            "type": "object",
+            "readOnly": true,
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "unit": {
+                  "type": "string"
+                },
+                "min": {
+                  "type": "number"
+                },
+                "max": {
+                  "type": "number"
+                },
+                "integer": {
+                  "type": "boolean"
+                }
+              }
+            }
           }
         }
       },
@@ -27211,6 +27257,25 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "discount_policy": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "readOnly": true,
+            "description": "Server-captured discount band at request creation; prevents later settings changes from altering the pending approver requirement. Null retains legacy threshold handling.",
+            "properties": {
+              "up_to_pct": {
+                "type": "number"
+              },
+              "approver_role": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           }
         }
       },
@@ -30111,6 +30176,447 @@
             "readOnly": true
           }
         }
+      },
+      "DiscountApprovalBand": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "up_to_pct",
+          "approver_role"
+        ],
+        "properties": {
+          "up_to_pct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "approver_role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "ceo",
+              "general-manager",
+              "finance-manager",
+              "system-administrator",
+              null
+            ]
+          }
+        },
+        "description": "Sorted inclusive upper limits. First band starts at zero; subsequent bands start strictly above the previous limit. Final limit must be 100. Null approver_role means no approval is required."
+      },
+      "OperationalTargets": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "fleet_availability_pct": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Fleet availability; unit: percent. Null means not configured."
+          },
+          "preventive_maintenance_compliance_pct": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Preventive maintenance compliance; unit: percent. Null means not configured."
+          },
+          "scheduled_maintenance_pct": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Scheduled maintenance share; unit: percent. Null means not configured."
+          },
+          "downtime_reduction_pct": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Unplanned downtime reduction; unit: percent. Null means not configured."
+          },
+          "first_pick_availability_pct": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Spares first-pick availability; unit: percent. Null means not configured."
+          },
+          "bad_debt_pct": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Bad debt ceiling; unit: percent. Null means not configured."
+          },
+          "mtbf_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.01,
+            "maximum": 87600,
+            "description": "Mean time between failures; unit: hours. Null means not configured."
+          },
+          "mttr_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.01,
+            "maximum": 87600,
+            "description": "Mean time to repair; unit: hours. Null means not configured."
+          },
+          "maximum_recovery_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.01,
+            "maximum": 87600,
+            "description": "Maximum recovery window; unit: hours. Null means not configured."
+          },
+          "asset_onboarding_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.01,
+            "maximum": 87600,
+            "description": "Asset onboarding deadline; unit: hours. Null means not configured."
+          },
+          "availability_sync_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.01,
+            "maximum": 87600,
+            "description": "Availability synchronization deadline; unit: hours. Null means not configured."
+          },
+          "kyc_clearance_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.01,
+            "maximum": 87600,
+            "description": "KYC clearance deadline; unit: hours. Null means not configured."
+          },
+          "payment_confirmation_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.01,
+            "maximum": 87600,
+            "description": "Payment confirmation deadline; unit: hours. Null means not configured."
+          },
+          "pre_dispatch_lead_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.01,
+            "maximum": 87600,
+            "description": "Pre-dispatch inspection lead time; unit: hours. Null means not configured."
+          },
+          "handover_upload_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.01,
+            "maximum": 87600,
+            "description": "Handover certificate upload deadline; unit: hours. Null means not configured."
+          },
+          "return_inspection_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.01,
+            "maximum": 87600,
+            "description": "Return inspection deadline; unit: hours. Null means not configured."
+          },
+          "deposit_reconciliation_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.01,
+            "maximum": 87600,
+            "description": "Deposit reconciliation deadline; unit: hours. Null means not configured."
+          },
+          "asset_history_update_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.01,
+            "maximum": 87600,
+            "description": "Maintenance history update deadline; unit: hours. Null means not configured."
+          },
+          "root_cause_analysis_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.01,
+            "maximum": 87600,
+            "description": "Root cause analysis deadline; unit: hours. Null means not configured."
+          },
+          "lead_response_business_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.01,
+            "maximum": 87600,
+            "description": "Initial lead response; unit: business_hours. Null means not configured."
+          },
+          "quotation_issue_business_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.01,
+            "maximum": 87600,
+            "description": "Quotation issuance; unit: business_hours. Null means not configured."
+          },
+          "contract_issue_business_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0.01,
+            "maximum": 87600,
+            "description": "Contract generation; unit: business_hours. Null means not configured."
+          },
+          "downtime_reduction_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 3650,
+            "description": "Downtime reduction measurement period; unit: days. Null means not configured."
+          },
+          "field_inspection_interval_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 3650,
+            "description": "Field inspection interval; unit: days. Null means not configured."
+          },
+          "quarterly_review_deadline_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 3650,
+            "description": "Quarter-end review deadline; unit: days. Null means not configured."
+          },
+          "deposit_refund_business_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 366,
+            "description": "Deposit refund deadline; unit: business_days. Null means not configured."
+          },
+          "monthly_report_business_day": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 366,
+            "description": "Monthly report delivery day; unit: business_days. Null means not configured."
+          },
+          "monthly_invoice_day": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 31,
+            "description": "Monthly invoice issuance day; unit: day_of_month. Null means not configured."
+          },
+          "monthly_bank_reconciliation_day": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 31,
+            "description": "Monthly bank reconciliation day; unit: day_of_month. Null means not configured."
+          },
+          "tier_1_triage_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 525600,
+            "description": "Tier 1 triage deadline; unit: minutes. Null means not configured."
+          },
+          "tier_1_diagnostic_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 525600,
+            "description": "Tier 1 diagnostic deadline; unit: minutes. Null means not configured."
+          },
+          "tier_1_parts_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 525600,
+            "description": "Tier 1 parts deadline; unit: minutes. Null means not configured."
+          },
+          "tier_1_repair_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 525600,
+            "description": "Tier 1 repair deadline; unit: minutes. Null means not configured."
+          },
+          "tier_2_triage_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 525600,
+            "description": "Tier 2 triage deadline; unit: minutes. Null means not configured."
+          },
+          "tier_2_diagnostic_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 525600,
+            "description": "Tier 2 diagnostic deadline; unit: minutes. Null means not configured."
+          },
+          "tier_2_parts_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 525600,
+            "description": "Tier 2 parts deadline; unit: minutes. Null means not configured."
+          },
+          "tier_2_repair_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 525600,
+            "description": "Tier 2 repair deadline; unit: minutes. Null means not configured."
+          },
+          "tier_3_triage_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 525600,
+            "description": "Tier 3 triage deadline; unit: minutes. Null means not configured."
+          },
+          "tier_3_diagnostic_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 525600,
+            "description": "Tier 3 diagnostic deadline; unit: minutes. Null means not configured."
+          },
+          "tier_3_parts_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 525600,
+            "description": "Tier 3 parts deadline; unit: minutes. Null means not configured."
+          },
+          "tier_3_repair_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 525600,
+            "description": "Tier 3 repair deadline; unit: minutes. Null means not configured."
+          },
+          "tier_4_triage_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 525600,
+            "description": "Tier 4 triage deadline; unit: minutes. Null means not configured."
+          },
+          "tier_4_diagnostic_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 525600,
+            "description": "Tier 4 diagnostic deadline; unit: minutes. Null means not configured."
+          },
+          "tier_4_parts_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 525600,
+            "description": "Tier 4 parts deadline; unit: minutes. Null means not configured."
+          },
+          "tier_4_repair_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 525600,
+            "description": "Tier 4 repair deadline; unit: minutes. Null means not configured."
+          }
+        },
+        "description": "Company-specific target values. PATCH merges supplied keys; omitted keys remain unchanged. Set a value to null to clear it. Targets are configuration only; they do not enable new KPI measurement, notifications or SOP workflows."
       }
     }
   },
@@ -30121,6 +30627,7 @@
     "roles": "The catalog has 10 exact SRS roles plus driver and 4 legacy aliases. Existing multi-company users retain compatible global roles; platform administration is required for incompatible global access changes.",
     "approval": "No self approval. Configured SRS approver roles apply. Accepted decisions retain exact values, actor, notes and time; threshold-gated mutations consume decisions once.",
     "deployment": "Manual deployment remains separate from merge.",
-    "credit_permissions": "Credit-control staff can hold/release accounts; credit limit and payment term writes require invoices.manage."
+    "credit_permissions": "Credit-control staff can hold/release accounts; credit limit and payment term writes require invoices.manage.",
+    "company_policy_settings": "Company settings expose admin-configurable discount_approval_bands and operational_targets. Existing settings.manage and whole-company scope apply. No target defaults or new approver roles are imposed. These backend APIs require corresponding frontend controls; target automation belongs to the later SOP work."
   }
 }
