@@ -10,6 +10,6 @@ class CompanyFactory extends Factory
 {
     public function definition(): array
     {
-        return ['name' => fake()->company(), 'currency' => 'GHC'];
+        return ['name' => fake()->company(), 'currency' => 'GHC', 'require_2fa_for_privileged' => false];
     }
 }

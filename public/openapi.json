@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "DriveCore Backend API",
-    "version": "0.8.2",
-    "description": "DriveCore API through all defined M10–M16.5 backend requirements: messaging, reporting, statistics, invitation-only accounts, fleet controls, credit approvals, full accounting, SRS roles, CRM, TOTP and digital fleet/procurement. M17 printing/barcodes and M18 GPS remain undefined placeholders. Company/branch scope applies throughout. Password rotation and privileged TOTP enrollment gates return 403 until completed. M16.5.6 adds native meeting signaling, scoped user removal, per-company role overrides and SMTP settings. M16.5.8 fixes public frontend invitation/reset URLs, restores removed accounts with audit history, and exposes company currency."
+    "version": "0.9.0",
+    "description": "DriveCore backend through M17 enterprise governance: 20 active assignable roles, privileged MFA defaults, ordered approval stages, KYC clearance, retail payment/corporate credit gates, fleet readiness and 30/15/7-day compliance. Preserves existing company policies and legacy role names internally. M18–M20 from the December 2026 consolidated specification are subsequent milestones."
   },
   "servers": [
     {
@@ -4531,7 +4531,7 @@
     "/api/v1/roles": {
       "get": {
         "summary": "List assignable roles and permissions",
-        "description": "Requires users.view and whole-company access. Driver baseline permits company/branch reads only. Assigned-rental permissions await M6.",
+        "description": "20 active assignable roles; legacy company-admin/operations/finance/viewer remain accepted by existing account APIs for compatibility but are excluded from this directory. Internal auditor overrides accept view permissions only.",
         "security": [
           {
             "bearerAuth": []
@@ -5102,6 +5102,18 @@
                       "null"
                     ],
                     "minimum": 1
+                  },
+                  "has_custom_terms": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "custom_terms_notes": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 10000,
+                    "description": "Required when has_custom_terms is true."
                   }
                 },
                 "required": [
@@ -6948,6 +6960,9 @@
                       "integer",
                       "null"
                     ]
+                  },
+                  "out_of_budget": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -7955,6 +7970,9 @@
                         }
                       }
                     }
+                  },
+                  "is_international": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -8404,7 +8422,7 @@
             }
           }
         ],
-        "description": "include is a comma-separated subset of credit, compliance, operations_alerts, vehicle_profitability. Drivers receive only assigned-rental summary. Financial fields are null without finance access; live AR is independent of the date range."
+        "description": "Fleet total excludes sold/decommissioned assets. Five disjoint readiness buckets sum to total: maintenance for unsafe physical state, on_rental, expired_compliance, reserved within 24h, available. physical_availability_pct=(on_rental+reserved+available)/total*100. Legacy rented/damaged/utilization_pct remain additive aliases."
       }
     },
     "/api/v1/messages": {
@@ -17250,6 +17268,24 @@
                 }
               }
             }
+          },
+          "202": {
+            "description": "Credit change awaiting ordered approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Customer"
+                    },
+                    "approval_request": {
+                      "$ref": "#/components/schemas/ApprovalRequest"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -17272,7 +17308,8 @@
               }
             }
           }
-        }
+        },
+        "description": "Configured credit changes return 202 with unchanged customer data and approval_request. Final independent stage applies the captured credit limit/payment terms. Holds remain immediate. Legacy unconfigured credit terms require finance permission. An existing pending change returns 409."
       }
     },
     "/api/v1/customers/{id}/statement": {
@@ -17758,10 +17795,19 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "expired",
+                "d7",
+                "d15",
+                "d30",
+                "valid",
+                "d14"
+              ]
             }
           }
-        ]
+        ],
+        "description": "Disjoint date buckets: expired <0 days; d7 0–7; d15 8–15; d30 16–30; valid >30 or no expiry. d14 is a deprecated query alias for d15; output uses d15."
       }
     },
     "/api/v1/ap/invoices/ageing": {
@@ -21497,7 +21543,7 @@
                 "properties": {
                   "thresholds": {
                     "type": "array",
-                    "maxItems": 7,
+                    "maxItems": 64,
                     "items": {
                       "$ref": "#/components/schemas/ApprovalThreshold"
                     }
@@ -21926,6 +21972,14 @@
                   },
                   "reason": {
                     "type": "string"
+                  },
+                  "approval_request_id": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1,
+                    "description": "Required independent refund_writeoff approval for refunds/retentions under an active policy."
                   }
                 },
                 "required": [
@@ -22092,6 +22146,9 @@
                       "null"
                     ],
                     "minimum": 0
+                  },
+                  "out_of_budget": {
+                    "type": "boolean"
                   }
                 }
               }
@@ -24387,6 +24444,240 @@
           }
         }
       }
+    },
+    "/api/v1/customers/{id}/kyc-clearance": {
+      "post": {
+        "summary": "Update KYC clearance; credit.manage or legal-compliance",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthenticated or revoked session/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or mandatory enrollment/password gate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found within accessible company/branch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, approval or credit-control conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Expired, consumed or revoked invitation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Customer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KycClearanceInput"
+              }
+            }
+          }
+        },
+        "description": "Individuals require national ID, driver licence, bank reference, registry check, executed guarantor and guarantor name. Corporate customers require incorporation certificate and TIN instead of national ID/driver licence. Checks are staff attestations; no external registry verification is performed."
+      }
+    },
+    "/api/v1/reservations/{reservation}/confirm-payment": {
+      "post": {
+        "summary": "Confirm actual upfront invoice payment and held deposit; invoices.manage or reservations.manage",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthenticated or revoked session/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or mandatory enrollment/password gate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found within accessible company/branch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, approval or credit-control conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Expired, consumed or revoked invitation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Reservation"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "reservation",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "description": "No client payment booleans are accepted as evidence. Checks scoped pending_payment reservation, customer clearance, compliance, fully paid issued upfront invoice and required deposit. Returns 409 if any gate fails."
+      }
     }
   },
   "components": {
@@ -24837,6 +25128,13 @@
             "type": "string",
             "format": "date-time",
             "description": "Strictly after starts_at. Periods are half-open: [start,end)."
+          },
+          "rate_card_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
           }
         }
       },
@@ -25004,11 +25302,20 @@
               "hr-admin-manager",
               "mechanic-technician",
               "system-administrator",
+              "board-member",
+              "coo",
+              "legal-compliance",
+              "internal-auditor",
+              "commercial-manager",
+              "maintenance-planner",
+              "hse-officer",
+              "storekeeper",
+              "external-dealer-engineer",
+              "driver",
               "company-admin",
               "operations",
               "finance",
-              "viewer",
-              "driver"
+              "viewer"
             ]
           }
         }
@@ -25062,6 +25369,23 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "insurance",
+              "roadworthy",
+              "vehicle_licence",
+              "driver_licence",
+              "contract",
+              "kyc",
+              "other",
+              null
+            ],
+            "description": "Explicit category required when expires_at is supplied; otherwise defaults to other."
           }
         }
       },
@@ -25155,6 +25479,11 @@
               "string",
               "null"
             ]
+          },
+          "require_2fa_for_privileged": {
+            "type": "boolean",
+            "default": true,
+            "description": "New companies default true. Existing explicit values are preserved."
           }
         }
       },
@@ -25317,8 +25646,95 @@
           },
           "stats": {
             "$ref": "#/components/schemas/CustomerStats"
+          },
+          "kyc_status": {
+            "type": "string",
+            "enum": [
+              "pending_kyc",
+              "under_review",
+              "cleared",
+              "rejected"
+            ],
+            "default": "pending_kyc"
+          },
+          "kyc_checklist": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "national_id_verified": {
+                "type": "boolean"
+              },
+              "driver_licence_verified": {
+                "type": "boolean"
+              },
+              "incorporation_cert_verified": {
+                "type": "boolean"
+              },
+              "tin_verified": {
+                "type": "boolean"
+              },
+              "bank_reference_verified": {
+                "type": "boolean"
+              },
+              "credit_registry_checked": {
+                "type": "boolean"
+              },
+              "guarantor_executed": {
+                "type": "boolean"
+              }
+            }
+          },
+          "guarantor_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 160
+          },
+          "guarantor_phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 50
+          },
+          "guarantor_id_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100,
+            "description": "Encrypted at rest; returned only to credit.manage or legal-compliance."
+          },
+          "kyc_notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          },
+          "kyc_cleared_by": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "kyc_cleared_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "required_kyc_checks": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
-        }
+        },
+        "description": "New and existing customers start pending KYC at M17 rollout; complete clearance before booking or handover. Changing customer type/identity resets clearance. Credit terms requiring approval must use the dedicated credit endpoint."
       },
       "Vehicle": {
         "type": "object",
@@ -25553,6 +25969,27 @@
           },
           "stats": {
             "$ref": "#/components/schemas/VehicleStats"
+          },
+          "operational_readiness": {
+            "type": "string",
+            "enum": [
+              "on_rental",
+              "maintenance",
+              "expired_compliance",
+              "reserved",
+              "available",
+              "retired"
+            ]
+          },
+          "has_expired_compliance": {
+            "type": "boolean"
+          },
+          "next_reservation_starts_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -25614,9 +26051,12 @@
             ]
           },
           "status": {
-            "type": [
-              "string",
-              "null"
+            "type": "string",
+            "enum": [
+              "pending_payment",
+              "confirmed",
+              "completed",
+              "cancelled"
             ]
           },
           "customer_name": {
@@ -25643,8 +26083,37 @@
               "null"
             ],
             "minimum": 1
+          },
+          "rate_card_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "reservation_value_minor": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "required_deposit_minor": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "upfront_invoice_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "rate_card_snapshot": {
+            "type": [
+              "object",
+              "null"
+            ]
           }
-        }
+        },
+        "description": "Zero payment terms create pending_payment and a draft upfront invoice. Draft rental creation is permitted to collect a deposit. Confirmation checks the issued invoice is paid in full and the required deposit is held; handover rechecks both. Corporate exposure includes issued AR and other unbilled confirmed/pending reservations. Pending payment holds block overlapping bookings."
       },
       "Rental": {
         "type": "object",
@@ -26570,7 +27039,8 @@
             "maxLength": 8
           },
           "require_2fa_for_privileged": {
-            "type": "boolean"
+            "type": "boolean",
+            "default": true
           },
           "company_id": {
             "type": "integer",
@@ -27167,7 +27637,16 @@
           },
           "type": {
             "type": "string",
-            "maxLength": 32
+            "enum": [
+              "discount",
+              "credit_limit",
+              "vehicle_repair",
+              "purchase",
+              "refund_writeoff",
+              "contract_amendment",
+              "vehicle_disposal",
+              "commission_payout"
+            ]
           },
           "entity_type": {
             "type": [
@@ -27276,8 +27755,28 @@
                 ]
               }
             }
+          },
+          "current_step_order": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "required_role": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalStep"
+            }
           }
-        }
+        },
+        "description": "Each pending request captures its ordered steps. Only the current role may decide. Self-approval and reusing an earlier approver are forbidden (403); platform administrator override is audited. Intermediate approval returns pending. Final approval/rejection updates supported target state. Financial posting remains an explicit existing finalize/post action."
       },
       "SupplierInvoice": {
         "type": "object",
@@ -28151,6 +28650,15 @@
             "type": "integer",
             "minimum": 1,
             "readOnly": true
+          },
+          "has_custom_terms": {
+            "type": "boolean"
+          },
+          "custom_terms_notes": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -28363,7 +28871,16 @@
           },
           "type": {
             "type": "string",
-            "maxLength": 32
+            "enum": [
+              "discount",
+              "credit_limit",
+              "vehicle_repair",
+              "purchase",
+              "refund_writeoff",
+              "contract_amendment",
+              "vehicle_disposal",
+              "commission_payout"
+            ]
           },
           "threshold_minor": {
             "type": [
@@ -28379,8 +28896,24 @@
             ]
           },
           "approver_role": {
-            "type": "string",
-            "maxLength": 40
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "ceo",
+              "general-manager",
+              "finance-manager",
+              "system-administrator",
+              "commercial-manager",
+              "legal-compliance",
+              "coo",
+              "board-member",
+              "credit-control-manager",
+              "operations-manager",
+              "maintenance-manager",
+              null
+            ]
           },
           "is_active": {
             "type": "boolean"
@@ -28399,8 +28932,79 @@
             "type": "string",
             "format": "date-time",
             "readOnly": true
+          },
+          "tier_order": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "min_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "max_minor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "min_pct": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "max_pct": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 100
+          },
+          "requires_custom_terms": {
+            "type": "boolean"
+          },
+          "is_international": {
+            "type": "boolean"
+          },
+          "out_of_budget": {
+            "type": "boolean"
+          },
+          "approver_chain": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "enum": [
+                "ceo",
+                "general-manager",
+                "finance-manager",
+                "system-administrator",
+                "commercial-manager",
+                "legal-compliance",
+                "coo",
+                "board-member",
+                "credit-control-manager",
+                "operations-manager",
+                "maintenance-manager"
+              ]
+            }
           }
-        }
+        },
+        "description": "Tier 0 is a legacy single threshold. Positive tiers select (min,max] by amount or percentage, with null bounds unbounded. Special custom-terms, international and out-of-budget flags select the matching escalation chain. First matching tier wins. PATCH replaces all tiers for each supplied type; omitted types remain unchanged. Existing company discount bands take precedence for ordinary discounts. Pending approval steps remain frozen."
       },
       "CustomerStats": {
         "type": "object",
@@ -28599,11 +29203,20 @@
               "hr-admin-manager",
               "mechanic-technician",
               "system-administrator",
+              "board-member",
+              "coo",
+              "legal-compliance",
+              "internal-auditor",
+              "commercial-manager",
+              "maintenance-planner",
+              "hse-officer",
+              "storekeeper",
+              "external-dealer-engineer",
+              "driver",
               "company-admin",
               "operations",
               "finance",
-              "viewer",
-              "driver"
+              "viewer"
             ]
           }
         },
@@ -28954,7 +29567,16 @@
           },
           "type": {
             "type": "string",
-            "maxLength": 32
+            "enum": [
+              "discount",
+              "credit_limit",
+              "vehicle_repair",
+              "purchase",
+              "refund_writeoff",
+              "contract_amendment",
+              "vehicle_disposal",
+              "commission_payout"
+            ]
           },
           "entity_type": {
             "type": [
@@ -29885,6 +30507,13 @@
             "type": "integer",
             "minimum": 1,
             "readOnly": true
+          },
+          "reservation_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
           }
         }
       },
@@ -30036,6 +30665,10 @@
             "type": "integer",
             "minimum": 1,
             "readOnly": true
+          },
+          "out_of_budget": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -30174,6 +30807,10 @@
             "type": "integer",
             "minimum": 1,
             "readOnly": true
+          },
+          "is_international": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -30200,6 +30837,13 @@
               "general-manager",
               "finance-manager",
               "system-administrator",
+              "commercial-manager",
+              "legal-compliance",
+              "coo",
+              "board-member",
+              "credit-control-manager",
+              "operations-manager",
+              "maintenance-manager",
               null
             ]
           }
@@ -30617,6 +31261,133 @@
           }
         },
         "description": "Company-specific target values. PATCH merges supplied keys; omitted keys remain unchanged. Set a value to null to clear it. Targets are configuration only; they do not enable new KPI measurement, notifications or SOP workflows."
+      },
+      "ApprovalStep": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "approval_request_id": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "step_order": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "skipped"
+            ]
+          },
+          "approver_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "KycClearanceInput": {
+        "type": "object",
+        "required": [
+          "kyc_status"
+        ],
+        "properties": {
+          "kyc_status": {
+            "type": "string",
+            "enum": [
+              "pending_kyc",
+              "under_review",
+              "cleared",
+              "rejected"
+            ],
+            "default": "pending_kyc"
+          },
+          "kyc_checklist": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "national_id_verified": {
+                "type": "boolean"
+              },
+              "driver_licence_verified": {
+                "type": "boolean"
+              },
+              "incorporation_cert_verified": {
+                "type": "boolean"
+              },
+              "tin_verified": {
+                "type": "boolean"
+              },
+              "bank_reference_verified": {
+                "type": "boolean"
+              },
+              "credit_registry_checked": {
+                "type": "boolean"
+              },
+              "guarantor_executed": {
+                "type": "boolean"
+              }
+            }
+          },
+          "guarantor_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 160
+          },
+          "guarantor_phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 50
+          },
+          "guarantor_id_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100,
+            "description": "Encrypted at rest; returned only to credit.manage or legal-compliance."
+          },
+          "kyc_notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          }
+        },
+        "description": "Individuals require national ID, driver licence, bank reference, registry check, executed guarantor and guarantor name. Corporate customers require incorporation certificate and TIN instead of national ID/driver licence. Checks are staff attestations; no external registry verification is performed."
       }
     }
   },

@@ -105,6 +105,23 @@ class RolePermissionSeeder extends Seeder
         Role::findOrCreate('credit-control-manager', 'web')->syncPermissions(['companies.view', 'branches.view', 'customers.view', 'invoices.view', 'credit.view', 'credit.manage', 'credit_notes.request', 'reports.view', 'messages.view', 'messages.send', 'approvals.view', 'approvals.request']);
         Role::findOrCreate('hr-admin-manager', 'web')->syncPermissions(['companies.view', 'branches.view', 'users.view', 'users.manage_non_privileged', 'roles.view', 'documents.view', 'documents.manage', 'messages.view', 'messages.send']);
         Role::findOrCreate('mechanic-technician', 'web')->syncPermissions(['work_orders.view_assigned', 'work_orders.manage_assigned', 'parts.view']);
+        foreach (['operations-manager', 'maintenance-manager', 'credit-control-manager'] as $role) {
+            Role::findByName($role, 'web')->givePermissionTo('approvals.decide');
+        }
+        $roles = [
+            'board-member' => ['companies.view', 'branches.view', 'vehicles.view', 'reports.view', 'statements.view', 'assets.view', 'audit.view', 'approvals.view', 'approvals.decide', 'messages.view', 'messages.send'],
+            'coo' => array_merge($read, ['approvals.decide', 'messages.send']),
+            'legal-compliance' => ['companies.view', 'branches.view', 'customers.view', 'vehicles.view', 'quotations.view', 'reservations.view', 'rentals.view', 'documents.view', 'documents.manage', 'credit.view', 'audit.view', 'approvals.view', 'approvals.decide', 'messages.view', 'messages.send'],
+            'internal-auditor' => $read,
+            'commercial-manager' => array_merge(Role::findByName('business-accounts-manager', 'web')->permissions->pluck('name')->all(), ['quotations.approve_discount', 'approvals.decide']),
+            'maintenance-planner' => ['companies.view', 'branches.view', 'vehicles.view', 'work_orders.view', 'work_orders.manage', 'parts.view', 'fuel.view', 'approvals.view', 'approvals.request'],
+            'hse-officer' => ['companies.view', 'branches.view', 'vehicles.view', 'rentals.view', 'work_orders.view', 'documents.view', 'documents.manage', 'users.view', 'reports.view'],
+            'storekeeper' => ['companies.view', 'branches.view', 'parts.view', 'parts.manage', 'suppliers.view', 'purchase_orders.view', 'purchase_orders.manage', 'approvals.view', 'approvals.request'],
+            'external-dealer-engineer' => ['companies.view', 'branches.view', 'vehicles.view', 'work_orders.view_assigned', 'work_orders.manage_assigned', 'documents.view', 'messages.view', 'messages.send'],
+        ];
+        foreach ($roles as $role => $grants) {
+            Role::findOrCreate($role, 'web')->syncPermissions($grants);
+        }
         foreach (['meetings.view', 'meetings.manage'] as $permission) {
             Permission::findOrCreate($permission, 'web');
         }

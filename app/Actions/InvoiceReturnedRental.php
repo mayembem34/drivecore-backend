@@ -29,6 +29,10 @@ final class InvoiceReturnedRental
         if ($quote?->rate_card_id && $rental->amended_daily_rate_minor === null) {
             $lines = [['description' => 'Rental charge (agreed rate card)', 'quantity' => 1, 'unit_price_minor' => (int) $link->line_subtotal_minor]];
         }
+        $upfront = $reservation->upfrontInvoice;
+        if ($upfront && $upfront->status === 'issued') {
+            $lines = [['description' => 'Base rental billed upfront: '.$upfront->invoice_number, 'quantity' => 1, 'unit_price_minor' => 0]];
+        }
         if (($data['extra_charge_minor'] ?? 0) > 0) {
             $lines[] = ['description' => $data['extra_charge_description'], 'quantity' => 1, 'unit_price_minor' => $data['extra_charge_minor']];
         }

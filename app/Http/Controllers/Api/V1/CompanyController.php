@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\RecordResource;
 use App\Models\Company;
 use App\Support\DirectoryQuery;
+use App\Support\EnterpriseApprovals;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
@@ -25,6 +26,7 @@ class CompanyController extends Controller
 
         return DB::transaction(function () use ($request, $data): RecordResource {
             $company = Company::create($data);
+            EnterpriseApprovals::seed($company->id);
             RecordAudit::write($request->user(), 'company.created', $company);
 
             return new RecordResource($company);

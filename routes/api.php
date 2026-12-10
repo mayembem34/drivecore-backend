@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\V1\InsightController;
 use App\Http\Controllers\Api\V1\InventoryController;
 use App\Http\Controllers\Api\V1\InvitationController;
 use App\Http\Controllers\Api\V1\InvoiceController;
+use App\Http\Controllers\Api\V1\KycClearanceController;
 use App\Http\Controllers\Api\V1\LeadController;
 use App\Http\Controllers\Api\V1\MeetingController;
 use App\Http\Controllers\Api\V1\MeetingRtcController;
@@ -99,6 +100,8 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         Route::post('{domain}', [FleetControlController::class, 'save'])->whereIn('domain', ['rate-cards', 'maintenance-schedules', 'vehicle-components']);
         Route::patch('{domain}/{id}', [FleetControlController::class, 'save'])->whereIn('domain', ['rate-cards', 'maintenance-schedules', 'vehicle-components']);
         Route::post('fuel-transactions', [FleetControlController::class, 'fuel']);
+        Route::post('customers/{id}/kyc-clearance', KycClearanceController::class);
+        Route::post('reservations/{reservation}/confirm-payment', [ReservationController::class, 'confirmPayment']);
         Route::patch('customers/{id}/credit', [CreditController::class, 'update'])->middleware('can:credit.manage');
         Route::get('customers/{id}/statement', [CreditController::class, 'statement'])->middleware('can:invoices.view');
         Route::get('collection-notes', [CreditController::class, 'notes'])->middleware('can:credit.view');

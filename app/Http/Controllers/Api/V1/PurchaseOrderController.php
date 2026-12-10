@@ -53,7 +53,7 @@ class PurchaseOrderController extends Controller
 
     private function save(Request $request, ?int $id = null): RecordResource
     {
-        $data = $request->validate(['company_id' => [$id === null ? 'required' : 'prohibited', 'integer', 'min:1'], 'branch_id' => [$id === null ? 'required' : 'prohibited', 'integer', 'min:1'], 'supplier_id' => [$id === null ? 'required' : 'sometimes', 'integer', 'min:1'], 'notes' => ['sometimes', 'nullable', 'string', 'max:10000'], 'lines' => ['required', 'array', 'min:1', 'max:50'], 'lines.*.description' => ['nullable', 'required_without:lines.*.part_id', 'string', 'max:255'], 'lines.*.part_id' => ['nullable', 'required_without:lines.*.description', 'integer', 'min:1', 'distinct'], 'lines.*.quantity' => ['required', 'integer', 'min:1', 'max:1000000'], 'lines.*.unit_cost_minor' => ['required', 'integer', 'min:0', 'max:1000000000']]);
+        $data = $request->validate(['is_international' => ['sometimes', 'boolean'], 'company_id' => [$id === null ? 'required' : 'prohibited', 'integer', 'min:1'], 'branch_id' => [$id === null ? 'required' : 'prohibited', 'integer', 'min:1'], 'supplier_id' => [$id === null ? 'required' : 'sometimes', 'integer', 'min:1'], 'notes' => ['sometimes', 'nullable', 'string', 'max:10000'], 'lines' => ['required', 'array', 'min:1', 'max:50'], 'lines.*.description' => ['nullable', 'required_without:lines.*.part_id', 'string', 'max:255'], 'lines.*.part_id' => ['nullable', 'required_without:lines.*.description', 'integer', 'min:1', 'distinct'], 'lines.*.quantity' => ['required', 'integer', 'min:1', 'max:1000000'], 'lines.*.unit_cost_minor' => ['required', 'integer', 'min:0', 'max:1000000000']]);
         if ($id !== null) {
             CompanyAccess::record($request->user(), PurchaseOrder::class, $id);
         }
@@ -79,7 +79,7 @@ class PurchaseOrderController extends Controller
                 $total += $amount;
                 $lines[] = [...$line, 'line_total_minor' => $amount];
             }
-            $record->fill(['supplier_id' => $supplier->id, 'total_minor' => $total, 'notes' => $data['notes'] ?? $record->notes])->save();
+            $record->fill(['is_international' => $data['is_international'] ?? $record->is_international ?? false, 'supplier_id' => $supplier->id, 'total_minor' => $total, 'notes' => $data['notes'] ?? $record->notes])->save();
             $record->lines()->delete();
             $record->lines()->createMany($lines);
             RecordAudit::write($request->user(), $id === null ? 'purchase_order.created' : 'purchase_order.updated', $record);

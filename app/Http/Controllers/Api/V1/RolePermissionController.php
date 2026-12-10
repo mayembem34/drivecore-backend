@@ -31,6 +31,9 @@ class RolePermissionController extends Controller
     {
         $c = $this->company($r, $roleName);
         $d = $r->validate(['permissions' => ['present', 'array', 'max:150'], 'permissions.*' => ['required', 'string', 'distinct', Rule::in(Permission::where('guard_name', 'web')->pluck('name')->all())]]);
+        if ($roleName === 'internal-auditor' && collect($d['permissions'])->contains(fn ($permission) => ! str_ends_with($permission, '.view'))) {
+            throw ValidationException::withMessages(['permissions' => 'Internal auditors must retain read-only access.']);
+        }
         if (in_array($roleName, ['system-administrator', 'company-admin'], true) && array_diff(['users.manage', 'roles.view', 'settings.manage'], $d['permissions'])) {
             throw ValidationException::withMessages(['permissions' => 'Administrator roles require users.manage, roles.view and settings.manage.']);
         }

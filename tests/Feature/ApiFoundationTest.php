@@ -28,7 +28,7 @@ class ApiFoundationTest extends TestCase
     private function account(string $role = 'company-admin', bool $branchOnly = false): array
     {
         $this->seed(RolePermissionSeeder::class);
-        $company = Company::create(['name' => 'DriveCore', 'currency' => 'ZMW']);
+        $company = Company::create(['name' => 'DriveCore', 'currency' => 'ZMW', 'require_2fa_for_privileged' => false]);
         $branch = Branch::create(['company_id' => $company->id, 'name' => 'Main']);
         $user = User::factory()->create();
         $user->companies()->attach($company->id, ['branch_id' => $branchOnly ? $branch->id : null]);
@@ -40,7 +40,7 @@ class ApiFoundationTest extends TestCase
 
     private function records(Company $company, Branch $branch): array
     {
-        return [Customer::create(['company_id' => $company->id, 'branch_id' => $branch->id, 'name' => 'Customer']), Vehicle::create(['company_id' => $company->id, 'branch_id' => $branch->id, 'registration' => 'ABC-'.$branch->id, 'make' => 'Toyota', 'model' => 'Corolla'])];
+        return [Customer::create(['company_id' => $company->id, 'branch_id' => $branch->id, 'name' => 'Customer', 'kyc_status' => 'cleared', 'credit_limit_minor' => 1000000000]), Vehicle::create(['company_id' => $company->id, 'branch_id' => $branch->id, 'registration' => 'ABC-'.$branch->id, 'make' => 'Toyota', 'model' => 'Corolla'])];
     }
 
     public function test_health_is_public_and_protected_endpoints_return_json_401(): void
@@ -144,7 +144,7 @@ class ApiFoundationTest extends TestCase
         [$customer,$vehicle] = $this->records($company, $branch);
         $vehicle->update(['status' => 'maintenance']);
         $payload = ['company_id' => $company->id, 'branch_id' => $branch->id, 'customer_id' => $customer->id, 'vehicle_id' => $vehicle->id, 'starts_at' => now()->addHour()->toIso8601String(), 'ends_at' => now()->addHours(2)->toIso8601String()];
-        $this->postJson('/api/v1/reservations', $payload)->assertUnprocessable();
+        $this->postJson('/api/v1/reservations', $payload)->assertConflict();
         $vehicle->update(['status' => 'available']);
         $foreign = Company::create(['name' => 'Foreign', 'currency' => 'EUR']);
         $foreignBranch = Branch::create(['company_id' => $foreign->id, 'name' => 'Foreign']);

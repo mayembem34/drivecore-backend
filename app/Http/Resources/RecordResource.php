@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Actions\RecordInspection;
+use App\Http\Controllers\Api\V1\KycClearanceController;
 use App\Models\ApprovalRequest;
 use App\Models\Customer;
 use App\Models\FixedAsset;
@@ -17,6 +18,7 @@ use App\Models\Reservation;
 use App\Models\StockMovement;
 use App\Models\Vehicle;
 use App\Models\WorkOrder;
+use App\Support\FleetReadiness;
 use App\Support\RollupQuery;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -28,6 +30,8 @@ class RecordResource extends JsonResource
         $data = $this->resource->only(array_diff(array_merge(['id', 'created_at', 'updated_at'], $this->resource->getFillable()), ['disk', 'path']));
         if ($this->resource instanceof ApprovalRequest) {
             $data['discount_policy'] = $this->resource->discount_policy;
+            $data['steps'] = $this->resource->steps->toArray();
+            unset($data['policy_context']);
         }
         if ($this->resource instanceof Customer && array_key_exists('rental_count', $this->resource->getAttributes()) && ($request->boolean('include_stats') || $request->is('api/v1/stats/*'))) {
             $data['stats'] = RollupQuery::customerStats($this->resource, $request->user()->can('invoices.view'));
@@ -35,7 +39,17 @@ class RecordResource extends JsonResource
         if ($this->resource instanceof Vehicle && array_key_exists('rental_count', $this->resource->getAttributes()) && ($request->boolean('include_stats') || $request->is('api/v1/stats/*'))) {
             $data['stats'] = RollupQuery::vehicleStats($this->resource, $request->user()->can('invoices.view'));
         }
+        if ($this->resource instanceof Customer) {
+            $data['required_kyc_checks'] = KycClearanceController::required($this->type);
+            if ($request->user()->can('credit.manage') || $request->user()->hasRole('legal-compliance')) {
+                $data['guarantor_id_number'] = $this->resource->guarantor_id_number;
+            }
+        }
+        if ($this->resource instanceof Reservation) {
+            $data['upfront_invoice_id'] = $this->resource->upfrontInvoice?->id;
+        }
         if ($this->resource instanceof Vehicle) {
+            $data += FleetReadiness::fields($this->resource);
             $data['odometer_unit'] = 'km';
             if (! $request->user()->can('invoices.view')) {
                 foreach (Vehicle::FINANCIAL_FIELDS as $field) {

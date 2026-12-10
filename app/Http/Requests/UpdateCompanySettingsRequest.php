@@ -29,7 +29,7 @@ class UpdateCompanySettingsRequest extends FormRequest
             'discount_approval_bands' => ['sometimes', 'array', 'list', 'max:20'],
             'discount_approval_bands.*' => ['required', 'array:up_to_pct,approver_role'],
             'discount_approval_bands.*.up_to_pct' => ['required', 'numeric', 'between:0,100'],
-            'discount_approval_bands.*.approver_role' => ['present', 'nullable', Rule::in(['ceo', 'general-manager', 'finance-manager', 'system-administrator'])],
+            'discount_approval_bands.*.approver_role' => ['present', 'nullable', Rule::in(['ceo', 'general-manager', 'finance-manager', 'system-administrator', 'commercial-manager', 'legal-compliance', 'coo', 'board-member', 'credit-control-manager', 'operations-manager', 'maintenance-manager'])],
             'operational_targets' => ['sometimes', 'array:'.implode(',', array_keys($targets))],
         ];
         foreach ($targets as $key => $definition) {

@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api\V1;
 use App\Actions\RecordAudit;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\RecordResource;
+use App\Models\ApprovalRequest;
+use App\Models\ApprovalThreshold;
 use App\Models\CollectionNote;
 use App\Models\CreditNote;
 use App\Models\Customer;
@@ -22,16 +24,37 @@ use Illuminate\Validation\Rule;
 
 class CreditController extends Controller
 {
-    public function update(Request $r, int $id): RecordResource
+    public function update(Request $r, int $id): RecordResource|JsonResponse
     {
-        abort_if($r->hasAny(['credit_limit_minor', 'payment_terms_days']) && ! $r->user()->can('invoices.manage'), 403, 'Finance permission is required to edit credit limits or payment terms.');
+        abort_if($r->hasAny(['credit_limit_minor', 'payment_terms_days']) && ! $r->user()->can('invoices.manage') && ! ApprovalThreshold::where('company_id', CompanyAccess::record($r->user(), Customer::class, $id)->company_id)->where('type', 'credit_limit')->where('is_active', true)->exists(), 403, 'Credit terms require a configured approval policy.');
         $d = $r->validate(['approval_request_id' => ['nullable', 'integer', 'min:1'], 'credit_limit_minor' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:1000000000000'], 'payment_terms_days' => ['sometimes', 'integer', 'between:0,3650'], 'is_on_credit_hold' => ['sometimes', 'boolean'], 'credit_hold_reason' => ['nullable', 'required_if:is_on_credit_hold,true', 'string', 'max:255']]);
         CompanyAccess::record($r->user(), Customer::class, $id);
 
-        return DB::transaction(function () use ($r, $id, $d): RecordResource {
+        return DB::transaction(function () use ($r, $id, $d): RecordResource|JsonResponse {
             $c = Customer::lockForUpdate()->findOrFail($id);
-            if (isset($d['credit_limit_minor'])) {
-                ApprovalRules::check($r->user(), $c, 'credit_limit', 'customer', $d['credit_limit_minor'], $d['approval_request_id'] ?? null);
+            $value = array_key_exists('credit_limit_minor', $d) ? (int) $d['credit_limit_minor'] : (int) $c->credit_limit_minor;
+            $hasChange = (array_key_exists('credit_limit_minor', $d) && $d['credit_limit_minor'] !== $c->credit_limit_minor) || (isset($d['payment_terms_days']) && $d['payment_terms_days'] !== $c->payment_terms_days);
+            if ($hasChange && ! isset($d['approval_request_id']) && ApprovalRules::needed($c->company_id, 'credit_limit', $value)) {
+                abort_if(ApprovalRequest::where('company_id', $c->company_id)->where('entity_type', 'customer')->where('entity_id', $id)->where('type', 'credit_limit')->where('status', 'pending')->exists(), 409, 'A credit change is already awaiting approval.');
+                $holds = collect($d)->only(['is_on_credit_hold', 'credit_hold_reason'])->all();
+                if ($holds !== []) {
+                    $c->update($holds);
+                    RecordAudit::write($r->user(), 'customer.credit_updated', $c);
+                }
+                $change = collect($d)->only(['credit_limit_minor', 'payment_terms_days'])->all();
+                $approval = new ApprovalRequest(['company_id' => $c->company_id, 'branch_id' => $c->branch_id, 'type' => 'credit_limit', 'entity_type' => 'customer', 'entity_id' => $id, 'title' => 'Customer credit terms', 'requester_id' => $r->user()->id, 'previous_value' => (string) $c->credit_limit_minor, 'requested_value' => (string) $value, 'reason' => 'Credit terms approval']);
+                $approval->policy_context = ['credit_change' => $change];
+                $approval->save();
+                RecordAudit::write($r->user(), 'approval.requested', $approval);
+
+                return response()->json(['data' => (new RecordResource($c))->resolve($r), 'approval_request' => (new RecordResource($approval))->resolve($r)], 202);
+            }
+            if (isset($d['payment_terms_days']) && $d['payment_terms_days'] !== $c->payment_terms_days && isset($d['approval_request_id']) && ApprovalRules::needed($c->company_id, 'credit_limit', $value)) {
+                $captured = ApprovalRequest::find($d['approval_request_id'])?->policy_context;
+                abort_unless(($captured['credit_change']['payment_terms_days'] ?? null) === $d['payment_terms_days'], 409, 'Payment terms must match the captured credit proposal.');
+            }
+            if (isset($d['credit_limit_minor']) || ($hasChange && isset($d['payment_terms_days']))) {
+                ApprovalRules::check($r->user(), $c, 'credit_limit', 'customer', $value, $d['approval_request_id'] ?? null);
             }
             $c->update(collect($d)->except('approval_request_id')->all());
             RecordAudit::write($r->user(), 'customer.credit_updated', $c);

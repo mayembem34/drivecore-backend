@@ -11,6 +11,8 @@ use App\Models\Quotation;
 use App\Models\Rental;
 use App\Models\RentalAmendment;
 use App\Models\Reservation;
+use App\Models\User;
+use App\Models\UserNotification;
 use App\Models\Vehicle;
 use App\Support\ApprovalRules;
 use App\Support\CompanyAccess;
@@ -31,6 +33,12 @@ class ContractController extends Controller
             $q = Quotation::lockForUpdate()->findOrFail($id);
             abort_unless($q->status === 'approved' && $q->customer_accepted_at === null, 409);
             $q->update(['customer_accepted_at' => now(), 'customer_acceptance_ref' => $d['customer_acceptance_ref']]);
+            if ($q->customer->kyc_status !== 'cleared') {
+                $reviewers = User::role('credit-control-manager')->where('is_active', true)->whereHas('companies', fn ($query) => $query->where('companies.id', $q->company_id)->where(fn ($scope) => $scope->whereNull('company_user.branch_id')->orWhere('company_user.branch_id', $q->branch_id)))->get();
+                foreach ($reviewers as $reviewer) {
+                    UserNotification::create(['company_id' => $q->company_id, 'branch_id' => $q->branch_id, 'user_id' => $reviewer->id, 'required_permission' => 'credit.view', 'severity' => 'warning', 'title' => 'KYC clearance required', 'body' => 'Accepted quotation #'.$q->id.' requires customer KYC clearance before booking.', 'href' => '/customers/'.$q->customer_id]);
+                }
+            }
             RecordAudit::write($r->user(), 'quotation.accepted', $q);
 
             return new RecordResource($q->load(['customer', 'vehicles', 'decider']));
@@ -73,13 +81,16 @@ class ContractController extends Controller
 
     public function deposit(Request $r, int $id, PostJournal $journal): RecordResource
     {
-        $d = $r->validate(['status' => ['required', Rule::in(['held', 'refunded', 'retained'])], 'amount_minor' => ['required_if:status,held', 'integer', 'between:1,1000000000000'], 'reason' => ['required', 'string', 'max:1000']]);
+        $d = $r->validate(['approval_request_id' => ['nullable', 'integer', 'min:1'], 'status' => ['required', Rule::in(['held', 'refunded', 'retained'])], 'amount_minor' => ['required_if:status,held', 'integer', 'between:1,1000000000000'], 'reason' => ['required', 'string', 'max:1000']]);
         CompanyAccess::record($r->user(), Rental::class, $id);
 
         return DB::transaction(function () use ($r, $id, $d, $journal): RecordResource {
             $rental = Rental::lockForUpdate()->findOrFail($id);
             $amount = $d['status'] === 'held' ? $d['amount_minor'] : $rental->security_deposit_minor;
             abort_unless(($d['status'] === 'held' && $rental->deposit_status === 'none') || ($d['status'] !== 'held' && $rental->deposit_status === 'held'), 409);
+            if ($d['status'] !== 'held') {
+                ApprovalRules::check($r->user(), $rental, 'refund_writeoff', 'rental', $amount, $d['approval_request_id'] ?? null);
+            }
             $vat = 0;
             if ($d['status'] === 'held') {
                 $lines = [['1000', $amount, 0], ['2200', 0, $amount]];

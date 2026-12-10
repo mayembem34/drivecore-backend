@@ -15,7 +15,7 @@ class EnsurePasswordRotated
         if ($r->hasSession() && ! ($user->currentAccessToken() instanceof PersonalAccessToken)) {
             abort_unless((int) $r->session()->get('auth_version', 0) === (int) $user->auth_version, 401, 'Please sign in again.');
         }
-        abort_if($user->must_change_password && ! $r->is('api/v1/auth/me', 'api/v1/auth/logout', 'api/v1/auth/change-password'), 403, 'Change your password before continuing.');
+        abort_if($user->must_change_password && ! $r->is('api/v1/auth/me', 'api/v1/auth/logout', 'api/v1/auth/change-password', 'api/v1/auth/two-factor/*'), 403, 'Change your password before continuing.');
 
         return $next($r);
     }

@@ -83,6 +83,8 @@ class MilestoneSixteenFiveTest extends TestCase
         $v = Vehicle::factory()->create(['company_id' => $c->id, 'branch_id' => $b->id, 'status' => 'available', 'odometer' => 1000, 'daily_rate_minor' => 100]);
         $quote = $this->postJson('/api/v1/quotations', ['company_id' => $c->id, 'branch_id' => $b->id, 'customer_id' => $customer, 'vehicle_ids' => [$v->id], 'starts_at' => now()->toISOString(), 'ends_at' => now()->addDays(3)->toISOString()])->assertCreated()->json('data.id');
         $this->postJson('/api/v1/quotations/'.$quote.'/accept', ['customer_acceptance_ref' => 'Signed in office'])->assertOk()->assertJsonPath('data.customer_acceptance_ref', 'Signed in office');
+        $this->postJson('/api/v1/customers/'.$customer.'/kyc-clearance', ['kyc_status' => 'cleared', 'guarantor_name' => 'Guarantor', 'kyc_checklist' => array_fill_keys(['incorporation_cert_verified', 'tin_verified', 'bank_reference_verified', 'credit_registry_checked', 'guarantor_executed'], true)])->assertOk();
+        $this->patchJson('/api/v1/customers/'.$customer.'/credit', ['credit_limit_minor' => 1000000])->assertOk();
         $res = $this->postJson('/api/v1/quotations/'.$quote.'/convert')->assertOk()->json('data.reservation_ids.0');
         $rental = $this->postJson('/api/v1/rentals', ['reservation_id' => $res])->assertCreated()->json('data.id');
         $this->postJson('/api/v1/rentals/'.$rental.'/amend', ['type' => 'rate_change', 'daily_rate_minor' => 200, 'reason' => 'New agreed rate'])->assertOk()->assertJsonPath('data.amended_daily_rate_minor', 200);
