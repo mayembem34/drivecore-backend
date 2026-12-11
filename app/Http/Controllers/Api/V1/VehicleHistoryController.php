@@ -20,7 +20,7 @@ class VehicleHistoryController extends Controller
     {
         $v = CompanyAccess::record($r->user(), Vehicle::class, $id);
         $lists = [];
-        foreach (['rentals' => [Rental::class, 'rentals.view', ['reservation.customer', 'vehicle', 'driver', 'invoice']], 'fuel' => [FuelTransaction::class, 'fuel.view', []], 'work_orders' => [WorkOrder::class, 'work_orders.view', ['vehicle', 'movements']], 'incidents' => [VehicleIncident::class, 'vehicles.view', []]] as $key => [$model,$permission,$with]) {
+        foreach (['rentals' => [Rental::class, 'rentals.view', ['reservation.customer', 'vehicle', 'driver', 'invoice']], 'fuel' => [FuelTransaction::class, 'fuel.view', []], 'work_orders' => [WorkOrder::class, 'work_orders.view', ['vehicle', 'movements']], 'incidents' => [VehicleIncident::class, 'vehicles.view', ['company']]] as $key => [$model,$permission,$with]) {
             $lists[$key] = $r->user()->can($permission) ? RecordResource::collection($model::where('vehicle_id', $id)->with($with)->orderByDesc('id')->limit(100)->get())->resolve($r) : [];
         } $lists['compliance'] = $r->user()->can('documents.view') ? RecordResource::collection(Document::where('company_id', $v->company_id)->where('branch_id', $v->branch_id)->where('entity_type', 'vehicle')->where('entity_id', $id)->orderByDesc('id')->limit(100)->get())->resolve($r) : [];
 

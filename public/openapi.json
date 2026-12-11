@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "DriveCore Backend API",
-    "version": "0.9.0",
-    "description": "DriveCore backend through M17 enterprise governance: 20 active assignable roles, privileged MFA defaults, ordered approval stages, KYC clearance, retail payment/corporate credit gates, fleet readiness and 30/15/7-day compliance. Preserves existing company policies and legacy role names internally. M18–M20 from the December 2026 consolidated specification are subsequent milestones."
+    "version": "0.10.0",
+    "description": "DriveCore backend through M18: enterprise governance, heavy-equipment digital files, compliance renewals, warranty routing, yard/daily checks, multi-meter PM, LOTO and release certificates, OEM parts and tiered maintenance incident/RCA controls. Company/branch scope and existing configurable approval/operational policies apply. M19–M20 remain subsequent milestones."
   },
   "servers": [
     {
@@ -1965,6 +1965,30 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "asset_class",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "vehicle",
+                "heavy_equipment"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "maintenance_responsibility",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "internal_workshop",
+                "external_dealer"
+              ]
             }
           }
         ],
@@ -6963,6 +6987,47 @@
                   },
                   "out_of_budget": {
                     "type": "boolean"
+                  },
+                  "maintenance_route": {
+                    "type": "string",
+                    "enum": [
+                      "internal_workshop",
+                      "external_dealer"
+                    ]
+                  },
+                  "dealer_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 160
+                  },
+                  "warranty_override_reason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 10000
+                  },
+                  "sla_tier": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "tier_1_critical",
+                      "tier_2_major",
+                      "tier_3_moderate",
+                      "tier_4_minor",
+                      null
+                    ]
+                  },
+                  "incident_id": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1
                   }
                 },
                 "required": [
@@ -7046,6 +7111,46 @@
           },
           "422": {
             "description": "Invalid input or insufficient stock"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "loto_verified",
+                  "loto_tag_number"
+                ],
+                "properties": {
+                  "loto_verified": {
+                    "type": "boolean",
+                    "const": true
+                  },
+                  "loto_tag_number": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  },
+                  "warranty_override_reason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "minLength": 10,
+                    "maxLength": 10000
+                  },
+                  "approval_request_id": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -7172,9 +7277,14 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "rts_certificate": {
+                    "$ref": "#/components/schemas/RtsCertificateInput"
                   }
                 },
-                "required": []
+                "required": [
+                  "rts_certificate"
+                ]
               }
             }
           }
@@ -7353,6 +7463,20 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 1000000000
+                  },
+                  "oem_part_number": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 100
+                  },
+                  "part_condition": {
+                    "type": "string",
+                    "enum": [
+                      "brand_new_oem",
+                      "approved_equivalent"
+                    ]
                   }
                 },
                 "required": [
@@ -7425,6 +7549,20 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 1000000000
+                  },
+                  "oem_part_number": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 100
+                  },
+                  "part_condition": {
+                    "type": "string",
+                    "enum": [
+                      "brand_new_oem",
+                      "approved_equivalent"
+                    ]
                   }
                 },
                 "required": []
@@ -13370,7 +13508,7 @@
     },
     "/api/v1/incidents": {
       "get": {
-        "summary": "List incidents within accessible workspace",
+        "summary": "List incidents; vehicles.view or work_orders.access, with assigned workshop scope",
         "security": [
           {
             "bearerAuth": []
@@ -13542,7 +13680,7 @@
         ]
       },
       "post": {
-        "summary": "Create incidents; vehicles.manage",
+        "summary": "Record incident; vehicles.manage or work_orders.change, with asset scope",
         "security": [
           {
             "bearerAuth": []
@@ -13652,7 +13790,7 @@
     },
     "/api/v1/incidents/{id}": {
       "patch": {
-        "summary": "Update incidents within accessible workspace",
+        "summary": "Update incident; vehicles.manage or work_orders.change; critical closure requires RCA",
         "security": [
           {
             "bearerAuth": []
@@ -16903,6 +17041,30 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "asset_class",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "vehicle",
+                "heavy_equipment"
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "maintenance_responsibility",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "internal_workshop",
+                "external_dealer"
+              ]
             }
           }
         ],
@@ -22149,6 +22311,47 @@
                   },
                   "out_of_budget": {
                     "type": "boolean"
+                  },
+                  "maintenance_route": {
+                    "type": "string",
+                    "enum": [
+                      "internal_workshop",
+                      "external_dealer"
+                    ]
+                  },
+                  "dealer_name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 160
+                  },
+                  "warranty_override_reason": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 10000
+                  },
+                  "sla_tier": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "enum": [
+                      "tier_1_critical",
+                      "tier_2_major",
+                      "tier_3_moderate",
+                      "tier_4_minor",
+                      null
+                    ]
+                  },
+                  "incident_id": {
+                    "type": [
+                      "integer",
+                      "null"
+                    ],
+                    "minimum": 1
                   }
                 }
               }
@@ -24678,6 +24881,893 @@
         ],
         "description": "No client payment booleans are accepted as evidence. Checks scoped pending_payment reservation, customer clearance, compliance, fully paid issued upfront invoice and required deposit. Returns 409 if any gate fails."
       }
+    },
+    "/api/v1/vehicles/{id}/compliance": {
+      "patch": {
+        "summary": "Renew vehicle compliance; vehicles.manage OR documents.manage",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthenticated or revoked session/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or mandatory enrollment/password gate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found within accessible company/branch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, approval or credit-control conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Expired, consumed or revoked invitation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Vehicle"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VehicleComplianceInput"
+              }
+            }
+          }
+        },
+        "description": ""
+      }
+    },
+    "/api/v1/incidents/{id}/rca": {
+      "post": {
+        "summary": "Complete a scoped five-why RCA; work_orders.change",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthenticated or revoked session/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or mandatory enrollment/password gate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found within accessible company/branch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, approval or credit-control conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Expired, consumed or revoked invitation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/VehicleIncident"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncidentRcaInput"
+              }
+            }
+          }
+        },
+        "description": ""
+      }
+    },
+    "/api/v1/maintenance-schedules/{id}/generate-work-order": {
+      "post": {
+        "summary": "Generate warranty-aware preventive order; work_orders.change",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthenticated or revoked session/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or mandatory enrollment/password gate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found within accessible company/branch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, approval or credit-control conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Expired, consumed or revoked invitation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/WorkOrder"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateMaintenanceWorkOrderInput"
+              }
+            }
+          }
+        },
+        "description": ""
+      }
+    },
+    "/api/v1/yard-preservations": {
+      "get": {
+        "summary": "List scoped yard-preservations; workshop access or daily rental/driver access",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthenticated or revoked session/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or mandatory enrollment/password gate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found within accessible company/branch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, approval or credit-control conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Expired, consumed or revoked invitation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/YardPreservation"
+                      }
+                    },
+                    "meta": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "company_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "vehicle_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "description": ""
+      },
+      "post": {
+        "summary": "Log yard-preservations; work_orders.change",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthenticated or revoked session/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or mandatory enrollment/password gate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found within accessible company/branch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, approval or credit-control conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Expired, consumed or revoked invitation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/YardPreservation"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/YardPreservationInput"
+              }
+            }
+          }
+        },
+        "description": ""
+      }
+    },
+    "/api/v1/daily-inspections": {
+      "get": {
+        "summary": "List scoped daily-inspections; workshop access or daily rental/driver access",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthenticated or revoked session/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or mandatory enrollment/password gate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found within accessible company/branch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, approval or credit-control conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Expired, consumed or revoked invitation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DailyInspection"
+                      }
+                    },
+                    "meta": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "company_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "vehicle_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "shift_type",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pre_start",
+                "post_shift"
+              ]
+            }
+          }
+        ],
+        "description": ""
+      },
+      "post": {
+        "summary": "Log daily-inspections; work_orders.change, inspections.manage, rentals.manage or assigned driver",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthenticated or revoked session/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission or mandatory enrollment/password gate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found within accessible company/branch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State, approval or credit-control conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Expired, consumed or revoked invitation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/DailyInspection"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DailyInspectionInput"
+              }
+            }
+          }
+        },
+        "description": ""
+      }
     }
   },
   "components": {
@@ -24968,7 +26058,25 @@
               "string",
               "null"
             ],
-            "maxLength": 32
+            "enum": [
+              "sedan",
+              "suv",
+              "pickup_4x4",
+              "van_minibus",
+              "hatchback",
+              "luxury",
+              "commercial",
+              "other",
+              "excavator",
+              "bulldozer",
+              "wheel_loader",
+              "grader",
+              "compactor",
+              "tipper",
+              "forklift",
+              "generator",
+              null
+            ]
           },
           "fuel_type": {
             "type": [
@@ -25089,6 +26197,88 @@
               "null"
             ],
             "format": "date"
+          },
+          "asset_class": {
+            "type": "string",
+            "enum": [
+              "vehicle",
+              "heavy_equipment"
+            ],
+            "default": "vehicle"
+          },
+          "primary_meter": {
+            "type": "string",
+            "enum": [
+              "km",
+              "hours",
+              "both"
+            ],
+            "default": "km"
+          },
+          "engine_hours": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 999999999.9,
+            "multipleOf": 0.1,
+            "default": 0
+          },
+          "motor_serial_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100
+          },
+          "hydraulic_system_spec": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          },
+          "electrical_system_voltage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40
+          },
+          "maintenance_responsibility": {
+            "type": "string",
+            "enum": [
+              "internal_workshop",
+              "external_dealer"
+            ],
+            "default": "internal_workshop"
+          },
+          "dealer_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 160
+          },
+          "dealer_contact": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255
+          },
+          "warranty_starts_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "warranty_ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Must not precede warranty_starts_at."
           }
         }
       },
@@ -25845,7 +27035,25 @@
               "string",
               "null"
             ],
-            "maxLength": 32
+            "enum": [
+              "sedan",
+              "suv",
+              "pickup_4x4",
+              "van_minibus",
+              "hatchback",
+              "luxury",
+              "commercial",
+              "other",
+              "excavator",
+              "bulldozer",
+              "wheel_loader",
+              "grader",
+              "compactor",
+              "tipper",
+              "forklift",
+              "generator",
+              null
+            ]
           },
           "fuel_type": {
             "type": [
@@ -25990,6 +27198,88 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "asset_class": {
+            "type": "string",
+            "enum": [
+              "vehicle",
+              "heavy_equipment"
+            ],
+            "default": "vehicle"
+          },
+          "primary_meter": {
+            "type": "string",
+            "enum": [
+              "km",
+              "hours",
+              "both"
+            ],
+            "default": "km"
+          },
+          "engine_hours": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 999999999.9,
+            "multipleOf": 0.1,
+            "default": 0
+          },
+          "motor_serial_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100
+          },
+          "hydraulic_system_spec": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          },
+          "electrical_system_voltage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40
+          },
+          "maintenance_responsibility": {
+            "type": "string",
+            "enum": [
+              "internal_workshop",
+              "external_dealer"
+            ],
+            "default": "internal_workshop"
+          },
+          "dealer_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 160
+          },
+          "dealer_contact": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255
+          },
+          "warranty_starts_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "warranty_ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Must not precede warranty_starts_at."
           }
         }
       },
@@ -26583,7 +27873,25 @@
               "string",
               "null"
             ],
-            "maxLength": 32
+            "enum": [
+              "sedan",
+              "suv",
+              "pickup_4x4",
+              "van_minibus",
+              "hatchback",
+              "luxury",
+              "commercial",
+              "other",
+              "excavator",
+              "bulldozer",
+              "wheel_loader",
+              "grader",
+              "compactor",
+              "tipper",
+              "forklift",
+              "generator",
+              null
+            ]
           },
           "fuel_type": {
             "type": [
@@ -26704,6 +28012,88 @@
               "null"
             ],
             "format": "date"
+          },
+          "asset_class": {
+            "type": "string",
+            "enum": [
+              "vehicle",
+              "heavy_equipment"
+            ],
+            "default": "vehicle"
+          },
+          "primary_meter": {
+            "type": "string",
+            "enum": [
+              "km",
+              "hours",
+              "both"
+            ],
+            "default": "km"
+          },
+          "engine_hours": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 999999999.9,
+            "multipleOf": 0.1,
+            "default": 0
+          },
+          "motor_serial_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100
+          },
+          "hydraulic_system_spec": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          },
+          "electrical_system_voltage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40
+          },
+          "maintenance_responsibility": {
+            "type": "string",
+            "enum": [
+              "internal_workshop",
+              "external_dealer"
+            ],
+            "default": "internal_workshop"
+          },
+          "dealer_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 160
+          },
+          "dealer_contact": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 255
+          },
+          "warranty_starts_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "warranty_ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Must not precede warranty_starts_at."
           }
         }
       },
@@ -27369,8 +28759,56 @@
               "inactive"
             ],
             "readOnly": true
+          },
+          "pm_tier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "daily",
+              "weekly_50h",
+              "monthly_250h",
+              "quarterly_1000h",
+              null
+            ]
+          },
+          "interval_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 999999999.9,
+            "multipleOf": 0.1,
+            "exclusiveMinimum": 0
+          },
+          "last_service_hours": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 999999999.9,
+            "multipleOf": 0.1,
+            "default": 0
+          },
+          "next_due_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 999999999.9,
+            "multipleOf": 0.1,
+            "readOnly": true
+          },
+          "checklist_notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
           }
-        }
+        },
+        "description": "Distance, calendar and engine-hour intervals are evaluated together; the first due meter determines overdue. A tier with no explicit intervals defaults to 1 day, 50h, 250h or 1000h respectively. next_due_hours=last_service_hours+interval_hours; successful work completion records current asset meters. Generation is serialized per asset and rejects an existing open/in-progress order for the same schedule."
       },
       "VehicleComponent": {
         "type": "object",
@@ -27449,6 +28887,13 @@
             "type": "string",
             "format": "date-time",
             "readOnly": true
+          },
+          "vehicle_registration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40
           }
         }
       },
@@ -28694,7 +30139,7 @@
           },
           "occurred_at": {
             "type": "string",
-            "format": "date"
+            "format": "date-time"
           },
           "location": {
             "type": [
@@ -28752,8 +30197,125 @@
             "type": "string",
             "format": "date-time",
             "readOnly": true
+          },
+          "sla_tier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "tier_1_critical",
+              "tier_2_major",
+              "tier_3_moderate",
+              "tier_4_minor",
+              null
+            ]
+          },
+          "loto_required": {
+            "type": "boolean"
+          },
+          "triaged_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "diagnosed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "parts_issued_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "repaired_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "gm_escalated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "readOnly": true
+          },
+          "rca_due_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "readOnly": true
+          },
+          "rca": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "readOnly": true
+          },
+          "sla": {
+            "type": "object",
+            "readOnly": true,
+            "properties": {
+              "triage_due_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "diagnostic_due_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "parts_due_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "repair_due_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "breached_stages": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "triage",
+                    "diagnostic",
+                    "parts",
+                    "repair"
+                  ]
+                }
+              },
+              "rca_overdue": {
+                "type": "boolean"
+              }
+            }
           }
-        }
+        },
+        "description": "Tier defaults from severity when omitted. Critical incidents require LOTO and a complete five-why RCA before closure or tier downgrade. RCA due time defaults to occurrence+48h, or uses the admin root_cause_analysis_hours setting. SLA deadlines use admin tier_N_STAGE_minutes targets; unset targets remain null. Breaches are visible on reads and GM escalation is recorded/notified on incident writes. No periodic job/report schedule is activated."
       },
       "PurchaseRequisition": {
         "type": "object",
@@ -29362,6 +30924,43 @@
           },
           "is_active": {
             "type": "boolean"
+          },
+          "pm_tier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "daily",
+              "weekly_50h",
+              "monthly_250h",
+              "quarterly_1000h",
+              null
+            ]
+          },
+          "interval_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 999999999.9,
+            "multipleOf": 0.1,
+            "exclusiveMinimum": 0
+          },
+          "last_service_hours": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 999999999.9,
+            "multipleOf": 0.1,
+            "default": 0
+          },
+          "checklist_notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
           }
         },
         "required": [
@@ -29369,7 +30968,8 @@
           "branch_id",
           "vehicle_id",
           "service_name"
-        ]
+        ],
+        "description": "Supply at least one effective distance, calendar or hour interval, or a PM tier for its standard interval. PATCH validates the combined saved state. next_due_hours is computed and cannot be supplied by clients."
       },
       "VehicleComponentInput": {
         "type": "object",
@@ -29985,7 +31585,7 @@
           },
           "occurred_at": {
             "type": "string",
-            "format": "date"
+            "format": "date-time"
           },
           "location": {
             "type": [
@@ -30024,6 +31624,50 @@
           },
           "mark_unavailable": {
             "type": "boolean"
+          },
+          "sla_tier": {
+            "type": "string",
+            "enum": [
+              "tier_1_critical",
+              "tier_2_major",
+              "tier_3_moderate",
+              "tier_4_minor"
+            ]
+          },
+          "loto_required": {
+            "type": "boolean"
+          },
+          "triaged_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "diagnosed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "parts_issued_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "repaired_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "mark_vehicle_unsafe": {
+            "type": "boolean",
+            "description": "Alias for legacy mark_unavailable."
           }
         },
         "required": [
@@ -30669,8 +32313,107 @@
           "out_of_budget": {
             "type": "boolean",
             "default": false
+          },
+          "maintenance_route": {
+            "type": "string",
+            "enum": [
+              "internal_workshop",
+              "external_dealer"
+            ]
+          },
+          "dealer_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 160
+          },
+          "warranty_override_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          },
+          "warranty_override_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 160,
+            "readOnly": true
+          },
+          "warranty_override_user_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "readOnly": true
+          },
+          "requires_ratification": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "sla_tier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "tier_1_critical",
+              "tier_2_major",
+              "tier_3_moderate",
+              "tier_4_minor",
+              null
+            ]
+          },
+          "loto_verified": {
+            "type": "boolean"
+          },
+          "loto_tag_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100
+          },
+          "loto_verified_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 160,
+            "readOnly": true
+          },
+          "loto_verified_user_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "readOnly": true
+          },
+          "loto_verified_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "readOnly": true
+          },
+          "rts_certificate": {
+            "$ref": "#/components/schemas/RtsCertificate"
+          },
+          "incident_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
           }
-        }
+        },
+        "description": "Under-warranty external-dealer assets default to the dealer route. Internal routing requires maintenance-manager/system-administrator/platform-admin plus a >=10-character reason, checked at creation, rerouting and start. Override actor, ratification flag, audit and GM/COO notices are server-generated. Start also requires LOTO evidence and existing budget approval. Completion requires all release tests and planner/manager names. An outstanding safety incident or active rental prevents release; critical incidents require RCA before closure."
       },
       "Part": {
         "type": "object",
@@ -30722,6 +32465,23 @@
             "type": "integer",
             "minimum": 1,
             "readOnly": true
+          },
+          "oem_part_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 100
+          },
+          "part_condition": {
+            "type": "string",
+            "enum": [
+              "brand_new_oem",
+              "approved_equivalent",
+              "used",
+              "refurbished"
+            ],
+            "default": "brand_new_oem"
           }
         }
       },
@@ -31388,6 +33148,608 @@
           }
         },
         "description": "Individuals require national ID, driver licence, bank reference, registry check, executed guarantor and guarantor name. Corporate customers require incorporation certificate and TIN instead of national ID/driver licence. Checks are staff attestations; no external registry verification is performed."
+      },
+      "RtsCertificateInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "hydraulic_pressure_test_passed",
+          "electrical_load_test_passed",
+          "safety_validation_passed",
+          "planner_signed_by",
+          "manager_signed_by"
+        ],
+        "properties": {
+          "hydraulic_pressure_test_passed": {
+            "type": "boolean",
+            "const": true
+          },
+          "electrical_load_test_passed": {
+            "type": "boolean",
+            "const": true
+          },
+          "safety_validation_passed": {
+            "type": "boolean",
+            "const": true
+          },
+          "planner_signed_by": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "manager_signed_by": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          }
+        }
+      },
+      "RtsCertificate": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "hydraulic_pressure_test_passed": {
+            "type": "boolean",
+            "const": true
+          },
+          "electrical_load_test_passed": {
+            "type": "boolean",
+            "const": true
+          },
+          "safety_validation_passed": {
+            "type": "boolean",
+            "const": true
+          },
+          "planner_signed_by": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "manager_signed_by": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          },
+          "signed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "recorded_by_user_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          }
+        },
+        "description": "Staff-attested planner/manager sign-off names. Recorder ID and signing time are server-generated; no external signature verification is claimed."
+      },
+      "YardPreservationInput": {
+        "type": "object",
+        "required": [
+          "company_id",
+          "branch_id",
+          "vehicle_id",
+          "checked_at",
+          "rust_proofing_ok",
+          "shelter_storage_ok",
+          "engine_turn_ok",
+          "fluid_sampling_ok"
+        ],
+        "properties": {
+          "company_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "branch_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "vehicle_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "engine_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 999999999.9,
+            "multipleOf": 0.1
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rust_proofing_ok": {
+            "type": "boolean"
+          },
+          "shelter_storage_ok": {
+            "type": "boolean"
+          },
+          "engine_turn_ok": {
+            "type": "boolean"
+          },
+          "fluid_sampling_ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "YardPreservation": {
+        "type": "object",
+        "properties": {
+          "company_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "branch_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "vehicle_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "engine_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 999999999.9,
+            "multipleOf": 0.1
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rust_proofing_ok": {
+            "type": "boolean"
+          },
+          "shelter_storage_ok": {
+            "type": "boolean"
+          },
+          "engine_turn_ok": {
+            "type": "boolean"
+          },
+          "fluid_sampling_ok": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "recorded_by": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "vehicle_registration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40
+          },
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "inspector_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 160
+          }
+        },
+        "description": "Idle-asset preservation log; rented/active-rental or retired assets return 409. Engine hours advance only when the submitted reading is higher."
+      },
+      "DailyInspectionInput": {
+        "type": "object",
+        "required": [
+          "company_id",
+          "branch_id",
+          "vehicle_id",
+          "inspected_at",
+          "shift_type",
+          "odometer",
+          "supervisor_signed_by",
+          "engine_oil_ok",
+          "coolant_ok",
+          "hydraulic_sight_glass_ok",
+          "hose_leaks_none",
+          "battery_24v_ok",
+          "lights_warnings_ok",
+          "brakes_ok",
+          "tyres_tracks_ok",
+          "safety_gear_ok"
+        ],
+        "properties": {
+          "company_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "branch_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "vehicle_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "engine_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 999999999.9,
+            "multipleOf": 0.1
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          },
+          "inspected_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "shift_type": {
+            "type": "string",
+            "enum": [
+              "pre_start",
+              "post_shift"
+            ]
+          },
+          "odometer": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "supervisor_signed_by": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "engine_oil_ok": {
+            "type": "boolean"
+          },
+          "coolant_ok": {
+            "type": "boolean"
+          },
+          "hydraulic_sight_glass_ok": {
+            "type": "boolean"
+          },
+          "hose_leaks_none": {
+            "type": "boolean"
+          },
+          "battery_24v_ok": {
+            "type": "boolean"
+          },
+          "lights_warnings_ok": {
+            "type": "boolean"
+          },
+          "brakes_ok": {
+            "type": "boolean"
+          },
+          "tyres_tracks_ok": {
+            "type": "boolean"
+          },
+          "safety_gear_ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DailyInspection": {
+        "type": "object",
+        "properties": {
+          "company_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "branch_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "vehicle_id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "engine_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 999999999.9,
+            "multipleOf": 0.1
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          },
+          "inspected_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "shift_type": {
+            "type": "string",
+            "enum": [
+              "pre_start",
+              "post_shift"
+            ]
+          },
+          "odometer": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "supervisor_signed_by": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "engine_oil_ok": {
+            "type": "boolean"
+          },
+          "coolant_ok": {
+            "type": "boolean"
+          },
+          "hydraulic_sight_glass_ok": {
+            "type": "boolean"
+          },
+          "hose_leaks_none": {
+            "type": "boolean"
+          },
+          "battery_24v_ok": {
+            "type": "boolean"
+          },
+          "lights_warnings_ok": {
+            "type": "boolean"
+          },
+          "brakes_ok": {
+            "type": "boolean"
+          },
+          "tyres_tracks_ok": {
+            "type": "boolean"
+          },
+          "safety_gear_ok": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "recorded_by": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "vehicle_registration": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 40
+          },
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "recorded_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 160
+          },
+          "overall_passed": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "supervisor_signed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "auto_incident_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          }
+        },
+        "description": "All nine checks and supervisor name are required. Failed brakes, hose leak, battery, tyres/tracks or safety gear create a tier-2 breakdown with LOTO required, hold the asset and notify Maintenance/HSE. Passing subsequent checks does not clear an open safety incident. Recorded-by actor, signing time, outcome and incident link are server-controlled. Meter updates never reduce asset totals."
+      },
+      "IncidentRcaInput": {
+        "type": "object",
+        "required": [
+          "why_1",
+          "why_2",
+          "why_3",
+          "why_4",
+          "why_5",
+          "corrective_action",
+          "preventive_action"
+        ],
+        "properties": {
+          "why_1": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          },
+          "why_2": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          },
+          "why_3": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          },
+          "why_4": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          },
+          "why_5": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          },
+          "corrective_action": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          },
+          "preventive_action": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 10000
+          },
+          "root_cause_summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000,
+            "description": "Defaults to why_5 when omitted."
+          }
+        }
+      },
+      "VehicleComplianceInput": {
+        "type": "object",
+        "properties": {
+          "insurance_policy_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64
+          },
+          "insurance_provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 120
+          },
+          "insurance_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "roadworthy_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "licence_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        },
+        "description": "Partial compliance-only renewal, accepts null. Allowed while rented/reserved; rejects sold/decommissioned (409). Does not edit status, financial or other digital-file fields."
+      },
+      "GenerateMaintenanceWorkOrderInput": {
+        "type": "object",
+        "properties": {
+          "maintenance_route": {
+            "type": "string",
+            "enum": [
+              "internal_workshop",
+              "external_dealer"
+            ]
+          },
+          "dealer_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 160
+          },
+          "warranty_override_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          }
+        }
       }
     }
   },

@@ -6,6 +6,7 @@ use App\Actions\RecordInspection;
 use App\Http\Controllers\Api\V1\KycClearanceController;
 use App\Models\ApprovalRequest;
 use App\Models\Customer;
+use App\Models\DailyInspection;
 use App\Models\FixedAsset;
 use App\Models\Invoice;
 use App\Models\JournalEntry;
@@ -17,7 +18,11 @@ use App\Models\Rental;
 use App\Models\Reservation;
 use App\Models\StockMovement;
 use App\Models\Vehicle;
+use App\Models\VehicleComponent;
+use App\Models\VehicleIncident;
 use App\Models\WorkOrder;
+use App\Models\YardPreservation;
+use App\Support\EnterpriseMaintenance;
 use App\Support\FleetReadiness;
 use App\Support\RollupQuery;
 use Illuminate\Http\Request;
@@ -65,6 +70,16 @@ class RecordResource extends JsonResource
 
         if ($this->resource instanceof Reservation && $this->resource->relationLoaded('customer')) {
             $data += ['customer_name' => $this->customer?->name, 'vehicle_registration' => $this->vehicle?->registration, 'vehicle_label' => trim(($this->vehicle?->make ?? '').' '.($this->vehicle?->model ?? '')), 'has_rental' => $this->rental !== null, 'rental_id' => $this->rental?->id];
+        }
+        if ($this->resource instanceof YardPreservation || $this->resource instanceof DailyInspection) {
+            $data['vehicle_registration'] = $this->vehicle?->registration;
+            $data[$this->resource instanceof DailyInspection ? 'recorded_by_name' : 'inspector_name'] = $this->recorder?->name;
+        }
+        if ($this->resource instanceof VehicleIncident) {
+            $data['sla'] = EnterpriseMaintenance::sla($this->resource);
+        }
+        if ($this->resource instanceof VehicleComponent) {
+            $data['vehicle_registration'] = $this->resource->vehicle?->registration;
         }
         if ($this->resource instanceof MaintenanceSchedule) {
             $data['due_status'] = $this->resource->getAttribute('due_status');

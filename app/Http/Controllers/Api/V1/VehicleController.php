@@ -39,7 +39,12 @@ class VehicleController extends Controller
         Validator::make($data, ['registration' => [Rule::unique('vehicles')->where('company_id', $data['company_id'])]])->validate();
 
         return DB::transaction(function () use ($request, $data): RecordResource {
-            $record = Vehicle::create($data)->refresh();
+            $record = new Vehicle($data);
+            if ($record->warranty_starts_at && $record->warranty_ends_at && $record->warranty_ends_at->lt($record->warranty_starts_at)) {
+                throw ValidationException::withMessages(['warranty_ends_at' => 'Warranty end must not precede its start.']);
+            }
+            $record->save();
+            $record->refresh();
             RecordAudit::write($request->user(), 'vehicle.created', $record);
 
             return new RecordResource($record);
@@ -62,7 +67,14 @@ class VehicleController extends Controller
                 abort(409, 'Cancel pending reservations before restricting this vehicle.');
             }
             Validator::make($data, ['registration' => [Rule::unique('vehicles')->where('company_id', $record->company_id)->ignore($record->id)]])->validate();
-            $record->update($data);
+            if (isset($data['engine_hours']) && $data['engine_hours'] < $record->engine_hours) {
+                throw ValidationException::withMessages(['engine_hours' => 'Engine hours cannot decrease.']);
+            }
+            $record->fill($data);
+            if ($record->warranty_starts_at && $record->warranty_ends_at && $record->warranty_ends_at->lt($record->warranty_starts_at)) {
+                throw ValidationException::withMessages(['warranty_ends_at' => 'Warranty end must not precede its start.']);
+            }
+            $record->save();
             RecordAudit::write($request->user(), 'vehicle.updated', $record);
 
             return new RecordResource($record);

@@ -55,10 +55,10 @@ class MilestoneThirteenTest extends TestCase
         $schedule = $this->postJson('/api/v1/maintenance-schedules', $scope + ['service_name' => 'Oil', 'interval_km' => 1000, 'last_service_odometer' => 0])->assertCreated()->json('data.id');
         $this->getJson('/api/v1/maintenance-schedules?company_id='.$c->id)->assertOk()->assertJsonPath('data.0.due_status', 'overdue');
         $wo = $this->postJson('/api/v1/work-orders', $scope + ['title' => 'Service', 'due_at' => now()->toISOString(), 'schedule_id' => $schedule])->assertCreated()->json('data.id');
-        $this->postJson('/api/v1/work-orders/'.$wo.'/start')->assertOk();
-        $this->postJson('/api/v1/work-orders/'.$wo.'/complete', ['release_passed' => false, 'release_notes' => 'Leaks remain'])->assertOk()->assertJsonPath('data.status', 'in_progress');
+        $this->postJson('/api/v1/work-orders/'.$wo.'/start', ['loto_verified' => true, 'loto_tag_number' => 'LEGACY-TEST'])->assertOk();
+        $this->postJson('/api/v1/work-orders/'.$wo.'/complete', ['rts_certificate' => ['hydraulic_pressure_test_passed' => true, 'electrical_load_test_passed' => true, 'safety_validation_passed' => true, 'planner_signed_by' => 'Planner', 'manager_signed_by' => 'Manager'], 'release_passed' => false, 'release_notes' => 'Leaks remain'])->assertOk()->assertJsonPath('data.status', 'in_progress');
         $this->assertSame('maintenance', $v->fresh()->status);
-        $this->postJson('/api/v1/work-orders/'.$wo.'/complete', ['release_passed' => true])->assertOk()->assertJsonPath('data.status', 'completed');
+        $this->postJson('/api/v1/work-orders/'.$wo.'/complete', ['rts_certificate' => ['hydraulic_pressure_test_passed' => true, 'electrical_load_test_passed' => true, 'safety_validation_passed' => true, 'planner_signed_by' => 'Planner', 'manager_signed_by' => 'Manager'], 'release_passed' => true])->assertOk()->assertJsonPath('data.status', 'completed');
         $this->assertSame('available', $v->fresh()->status);
         $this->assertDatabaseHas('maintenance_schedules', ['id' => $schedule, 'last_service_odometer' => 1000]);
     }

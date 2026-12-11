@@ -37,7 +37,16 @@ class SaveVehicleRequest extends FormRequest
         foreach (['acquisition_cost_minor', 'financing_monthly_minor', 'current_book_value_minor', 'residual_value_minor'] as $field) {
             $rules[$field] = ['nullable', 'integer', 'between:0,1000000000000'];
         }
-        $rules['category'] = ['nullable', Rule::in(['sedan', 'suv', 'pickup_4x4', 'van_minibus', 'hatchback', 'luxury', 'commercial', 'other'])];
+        $rules['asset_class'] = ['sometimes', Rule::in(['vehicle', 'heavy_equipment'])];
+        $rules['primary_meter'] = ['sometimes', Rule::in(['km', 'hours', 'both'])];
+        $rules['engine_hours'] = ['sometimes', 'numeric', 'between:0,999999999.9', 'decimal:0,1'];
+        $rules['maintenance_responsibility'] = ['sometimes', Rule::in(['internal_workshop', 'external_dealer'])];
+        foreach (['motor_serial_number' => 100, 'hydraulic_system_spec' => 10000, 'electrical_system_voltage' => 40, 'dealer_name' => 160, 'dealer_contact' => 255] as $field => $length) {
+            $rules[$field] = ['sometimes', 'nullable', 'string', 'max:'.$length];
+        }
+        $rules['warranty_starts_at'] = ['sometimes', 'nullable', 'date'];
+        $rules['warranty_ends_at'] = ['sometimes', 'nullable', 'date'];
+        $rules['category'] = ['nullable', Rule::in(['sedan', 'suv', 'pickup_4x4', 'van_minibus', 'hatchback', 'luxury', 'commercial', 'other', 'excavator', 'bulldozer', 'wheel_loader', 'grader', 'compactor', 'tipper', 'forklift', 'generator'])];
         $rules['fuel_type'] = ['nullable', Rule::in(['petrol', 'diesel', 'hybrid', 'electric', 'lpg'])];
         $rules['transmission'] = ['nullable', Rule::in(['automatic', 'manual', 'cvt'])];
         $rules['financing_type'] = ['nullable', Rule::in(['cash_purchase', 'loan', 'finance_lease', 'operating_lease'])];

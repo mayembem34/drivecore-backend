@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\AccountController;
 use App\Http\Controllers\Api\V1\ApprovalController;
 use App\Http\Controllers\Api\V1\ApprovalThresholdController;
+use App\Http\Controllers\Api\V1\AssetCareController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\BankingController;
 use App\Http\Controllers\Api\V1\BranchController;
@@ -26,6 +27,7 @@ use App\Http\Controllers\Api\V1\InvitationController;
 use App\Http\Controllers\Api\V1\InvoiceController;
 use App\Http\Controllers\Api\V1\KycClearanceController;
 use App\Http\Controllers\Api\V1\LeadController;
+use App\Http\Controllers\Api\V1\MaintenanceWorkOrderController;
 use App\Http\Controllers\Api\V1\MeetingController;
 use App\Http\Controllers\Api\V1\MeetingRtcController;
 use App\Http\Controllers\Api\V1\MessageController;
@@ -44,6 +46,7 @@ use App\Http\Controllers\Api\V1\StatementController;
 use App\Http\Controllers\Api\V1\StatsController;
 use App\Http\Controllers\Api\V1\TwoFactorController;
 use App\Http\Controllers\Api\V1\UserController;
+use App\Http\Controllers\Api\V1\VehicleComplianceController;
 use App\Http\Controllers\Api\V1\VehicleController;
 use App\Http\Controllers\Api\V1\VehicleHistoryController;
 use App\Http\Controllers\Api\V1\VehicleSummaryController;
@@ -148,9 +151,16 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         Route::post('users/{id}/reset-two-factor', [TwoFactorController::class, 'reset']);
 
         Route::get('vehicles/{id}/history', VehicleHistoryController::class)->middleware('can:vehicles.view');
-        Route::get('incidents', [IncidentController::class, 'index'])->middleware('can:vehicles.view');
-        Route::post('incidents', [IncidentController::class, 'save'])->middleware('can:vehicles.manage');
-        Route::patch('incidents/{id}', [IncidentController::class, 'save'])->middleware('can:vehicles.manage');
+        Route::patch('vehicles/{id}/compliance', VehicleComplianceController::class);
+        Route::post('maintenance-schedules/{id}/generate-work-order', MaintenanceWorkOrderController::class);
+        foreach (['yard-preservations', 'daily-inspections'] as $domain) {
+            Route::get($domain, [AssetCareController::class, 'index'])->defaults('domain', $domain);
+            Route::post($domain, [AssetCareController::class, 'store'])->defaults('domain', $domain);
+        }
+        Route::post('incidents/{id}/rca', [IncidentController::class, 'rca']);
+        Route::get('incidents', [IncidentController::class, 'index']);
+        Route::post('incidents', [IncidentController::class, 'save']);
+        Route::patch('incidents/{id}', [IncidentController::class, 'save']);
         Route::post('incidents/{id}/create-work-order', [IncidentController::class, 'createWorkOrder'])->middleware('can:work_orders.manage');
         Route::get('purchase-requisitions', [RequisitionController::class, 'index'])->middleware('can:purchase_orders.view');
         Route::post('purchase-requisitions', [RequisitionController::class, 'store'])->middleware('can:purchase_orders.manage');
