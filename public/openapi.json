@@ -32340,7 +32340,7 @@
               "string",
               "null"
             ],
-            "maxLength": 160,
+            "maxLength": 255,
             "readOnly": true
           },
           "warranty_override_user_id": {
@@ -32383,7 +32383,7 @@
               "string",
               "null"
             ],
-            "maxLength": 160,
+            "maxLength": 255,
             "readOnly": true
           },
           "loto_verified_user_id": {

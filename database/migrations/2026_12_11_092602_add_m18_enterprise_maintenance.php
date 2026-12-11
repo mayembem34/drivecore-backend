@@ -46,13 +46,13 @@ return new class extends Migration
             $t->string('maintenance_route', 24)->default('internal_workshop');
             $t->string('dealer_name', 160)->nullable();
             $t->text('warranty_override_reason')->nullable();
-            $t->string('warranty_override_by', 160)->nullable();
+            $t->string('warranty_override_by', 255)->nullable();
             $t->foreignId('warranty_override_user_id')->nullable()->constrained('users')->nullOnDelete();
             $t->boolean('requires_ratification')->default(false);
             $t->string('sla_tier', 24)->nullable();
             $t->boolean('loto_verified')->default(false);
             $t->string('loto_tag_number', 100)->nullable();
-            $t->string('loto_verified_by', 160)->nullable();
+            $t->string('loto_verified_by', 255)->nullable();
             $t->foreignId('loto_verified_user_id')->nullable()->constrained('users')->nullOnDelete();
             $t->timestampTz('loto_verified_at')->nullable();
             $t->json('rts_certificate')->nullable();

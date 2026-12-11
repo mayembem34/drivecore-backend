@@ -264,4 +264,13 @@ class MilestoneEighteenTest extends TestCase
         Sanctum::actingAs($this->member($company, 'hse-officer'));
         $this->postJson('/api/v1/daily-inspections', $this->daily($vehicle))->assertCreated();
     }
+
+    public function test_full_length_user_names_are_preserved_in_server_attestations(): void
+    {
+        [$company, $branch, $actor, $vehicle] = $this->workspace();
+        $actor->update(['name' => str_repeat('A', 255)]);
+        $vehicle->update(['maintenance_responsibility' => 'external_dealer', 'warranty_ends_at' => today()->addYear(), 'dealer_name' => 'OEM']);
+        $work = $this->work($vehicle, ['maintenance_route' => 'internal_workshop', 'warranty_override_reason' => 'Authorized emergency warranty repair']);
+        $this->postJson('/api/v1/work-orders/'.$work.'/start', $this->loto())->assertOk()->assertJsonPath('data.warranty_override_by', $actor->name)->assertJsonPath('data.loto_verified_by', $actor->name);
+    }
 }
