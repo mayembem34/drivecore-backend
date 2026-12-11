@@ -48,7 +48,7 @@ class StatsController extends Controller
     {
         $r->validate(['min_rate_minor' => ['sometimes', 'integer', 'min:0'], 'max_rate_minor' => ['sometimes', 'integer', 'min:0'], 'functions' => ['sometimes', 'string', 'max:500'], 'idle_days_min' => ['sometimes', 'integer', 'min:0'], 'unpriced_only' => ['sometimes', 'boolean']]);
         $sorts = ['registration', 'make', 'daily_rate_minor', 'odometer', 'status', 'rental_count', 'utilization_pct', 'idle_days', 'revenue_minor', 'net_roi_minor'];
-        $q = DirectoryQuery::apply($r, RollupQuery::vehicles($r), ['registration', 'make', 'model'], ['status' => ['available', 'reserved', 'rented', 'maintenance', 'damaged', 'accident', 'awaiting_inspection', 'awaiting_repair', 'sold', 'decommissioned']], sortColumns: array_combine($sorts, $sorts));
+        $q = DirectoryQuery::apply($r, RollupQuery::vehicles($r), ['registration', 'make', 'model'], ['asset_class' => ['vehicle', 'heavy_equipment'], 'maintenance_responsibility' => ['internal_workshop', 'external_dealer'], 'status' => ['available', 'reserved', 'rented', 'maintenance', 'damaged', 'accident', 'awaiting_inspection', 'awaiting_repair', 'sold', 'decommissioned']], sortColumns: array_combine($sorts, $sorts));
         foreach (['min_rate_minor' => '>=', 'max_rate_minor' => '<='] as $field => $op) {
             if ($r->filled($field)) {
                 $q->where('daily_rate_minor', $op, $r->integer($field));

@@ -87,16 +87,16 @@ class MilestoneNineTest extends TestCase
         $vehicle = Vehicle::factory()->create(['company_id' => $company->id, 'branch_id' => $branch->id, 'status' => 'available']);
         $order = $this->order($company, $branch, $vehicle);
         $this->postJson('/api/v1/parts/'.$part.'/adjust', ['quantity' => 3, 'reason' => 'Initial stock'])->assertOk()->assertJsonPath('data.on_hand', 3);
-        $this->postJson('/api/v1/work-orders/'.$order.'/start')->assertOk()->assertJsonPath('data.status', 'in_progress');
+        $this->postJson('/api/v1/work-orders/'.$order.'/start', ['loto_verified' => true, 'loto_tag_number' => 'LEGACY-TEST'])->assertOk()->assertJsonPath('data.status', 'in_progress');
         $this->assertSame('maintenance', $vehicle->fresh()->status);
         $this->postJson('/api/v1/work-orders/'.$order.'/consume-parts', ['part_id' => $part, 'quantity' => 4])->assertUnprocessable();
         $this->assertDatabaseCount('stock_movements', 1);
         $this->postJson('/api/v1/work-orders/'.$order.'/consume-parts', ['part_id' => $part, 'quantity' => 2])->assertOk()->assertJsonPath('data.parts_cost_minor', 200);
-        $this->postJson('/api/v1/work-orders/'.$order.'/complete', ['completion_notes' => 'Done'])->assertOk()->assertJsonPath('data.total_cost_minor', 700);
+        $this->postJson('/api/v1/work-orders/'.$order.'/complete', ['rts_certificate' => ['hydraulic_pressure_test_passed' => true, 'electrical_load_test_passed' => true, 'safety_validation_passed' => true, 'planner_signed_by' => 'Planner', 'manager_signed_by' => 'Manager'], 'completion_notes' => 'Done'])->assertOk()->assertJsonPath('data.total_cost_minor', 700);
         $this->assertSame('available', $vehicle->fresh()->status);
         $this->assertDatabaseHas('expenses', ['vehicle_id' => $vehicle->id, 'amount_minor' => 700, 'category' => 'maintenance']);
         $this->assertDatabaseCount('expenses', 1);
-        $this->postJson('/api/v1/work-orders/'.$order.'/complete')->assertConflict();
+        $this->postJson('/api/v1/work-orders/'.$order.'/complete', ['rts_certificate' => ['hydraulic_pressure_test_passed' => true, 'electrical_load_test_passed' => true, 'safety_validation_passed' => true, 'planner_signed_by' => 'Planner', 'manager_signed_by' => 'Manager']])->assertConflict();
         $this->assertSame(1, (int) StockMovement::where('part_id', $part)->sum('quantity'));
         $this->assertSame((int) JournalLine::sum('debit_minor'), (int) JournalLine::sum('credit_minor'));
     }
@@ -106,15 +106,15 @@ class MilestoneNineTest extends TestCase
         [$actor,$company,$branch] = $this->workspace();
         $vehicle = Vehicle::factory()->create(['company_id' => $company->id, 'branch_id' => $branch->id, 'status' => 'rented']);
         $order = $this->order($company, $branch, $vehicle);
-        $this->postJson('/api/v1/work-orders/'.$order.'/start')->assertConflict();
+        $this->postJson('/api/v1/work-orders/'.$order.'/start', ['loto_verified' => true, 'loto_tag_number' => 'LEGACY-TEST'])->assertConflict();
         $vehicle->update(['status' => 'available']);
         $customer = Customer::factory()->create(['company_id' => $company->id, 'branch_id' => $branch->id]);
         $reservation = Reservation::create(['company_id' => $company->id, 'branch_id' => $branch->id, 'customer_id' => $customer->id, 'vehicle_id' => $vehicle->id, 'created_by' => $actor->id, 'starts_at' => now(), 'ends_at' => now()->addDay(), 'status' => 'confirmed']);
-        $this->postJson('/api/v1/work-orders/'.$order.'/start')->assertConflict();
+        $this->postJson('/api/v1/work-orders/'.$order.'/start', ['loto_verified' => true, 'loto_tag_number' => 'LEGACY-TEST'])->assertConflict();
         $reservation->update(['status' => 'cancelled']);
-        $this->postJson('/api/v1/work-orders/'.$order.'/start')->assertOk();
+        $this->postJson('/api/v1/work-orders/'.$order.'/start', ['loto_verified' => true, 'loto_tag_number' => 'LEGACY-TEST'])->assertOk();
         $second = $this->order($company, $branch, $vehicle);
-        $this->postJson('/api/v1/work-orders/'.$second.'/start')->assertConflict();
+        $this->postJson('/api/v1/work-orders/'.$second.'/start', ['loto_verified' => true, 'loto_tag_number' => 'LEGACY-TEST'])->assertConflict();
         $this->postJson('/api/v1/work-orders/'.$order.'/cancel')->assertConflict();
         $this->postJson('/api/v1/work-orders/'.$second.'/cancel')->assertOk();
     }
@@ -131,7 +131,7 @@ class MilestoneNineTest extends TestCase
         $foreign = $this->part($company, $other, 'OTHER');
         $vehicle = Vehicle::factory()->create(['company_id' => $company->id, 'branch_id' => $branch->id, 'status' => 'available']);
         $order = $this->order($company, $branch, $vehicle);
-        $this->postJson('/api/v1/work-orders/'.$order.'/start')->assertOk();
+        $this->postJson('/api/v1/work-orders/'.$order.'/start', ['loto_verified' => true, 'loto_tag_number' => 'LEGACY-TEST'])->assertOk();
         $this->postJson('/api/v1/work-orders/'.$order.'/consume-parts', ['part_id' => $foreign, 'quantity' => 1])->assertUnprocessable();
         $this->assertDatabaseCount('stock_movements', 0);
     }
@@ -141,9 +141,9 @@ class MilestoneNineTest extends TestCase
         [$actor,$company,$branch] = $this->workspace();
         $vehicle = Vehicle::factory()->create(['company_id' => $company->id, 'branch_id' => $branch->id, 'status' => 'available']);
         $order = $this->order($company, $branch, $vehicle);
-        $this->postJson('/api/v1/work-orders/'.$order.'/start')->assertOk();
+        $this->postJson('/api/v1/work-orders/'.$order.'/start', ['loto_verified' => true, 'loto_tag_number' => 'LEGACY-TEST'])->assertOk();
         $this->travel(2)->hours();
-        $this->postJson('/api/v1/work-orders/'.$order.'/complete')->assertOk();
+        $this->postJson('/api/v1/work-orders/'.$order.'/complete', ['rts_certificate' => ['hydraulic_pressure_test_passed' => true, 'electrical_load_test_passed' => true, 'safety_validation_passed' => true, 'planner_signed_by' => 'Planner', 'manager_signed_by' => 'Manager']])->assertOk();
         $this->postJson('/api/v1/expenses', ['company_id' => $company->id, 'branch_id' => $branch->id, 'vehicle_id' => $vehicle->id, 'category' => 'fuel', 'description' => 'Fuel', 'amount_minor' => 200, 'incurred_at' => now()->toISOString()])->assertCreated();
         $actor->syncRoles('operations');
         $this->getJson('/api/v1/vehicles/'.$vehicle->id.'/summary')->assertOk()->assertJsonPath('data.total_downtime_hours', 2)->assertJsonPath('data.cumulative_revenue_minor', null)->assertJsonPath('data.maintenance_cost_minor', null)->assertJsonPath('data.other_expenses_minor', null)->assertJsonPath('data.net_roi_minor', null);

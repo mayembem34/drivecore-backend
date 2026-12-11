@@ -115,7 +115,7 @@ class RolePermissionSeeder extends Seeder
             'internal-auditor' => $read,
             'commercial-manager' => array_merge(Role::findByName('business-accounts-manager', 'web')->permissions->pluck('name')->all(), ['quotations.approve_discount', 'approvals.decide']),
             'maintenance-planner' => ['companies.view', 'branches.view', 'vehicles.view', 'work_orders.view', 'work_orders.manage', 'parts.view', 'fuel.view', 'approvals.view', 'approvals.request'],
-            'hse-officer' => ['companies.view', 'branches.view', 'vehicles.view', 'rentals.view', 'work_orders.view', 'documents.view', 'documents.manage', 'users.view', 'reports.view'],
+            'hse-officer' => ['inspections.view', 'inspections.manage', 'companies.view', 'branches.view', 'vehicles.view', 'rentals.view', 'work_orders.view', 'documents.view', 'documents.manage', 'users.view', 'reports.view'],
             'storekeeper' => ['companies.view', 'branches.view', 'parts.view', 'parts.manage', 'suppliers.view', 'purchase_orders.view', 'purchase_orders.manage', 'approvals.view', 'approvals.request'],
             'external-dealer-engineer' => ['companies.view', 'branches.view', 'vehicles.view', 'work_orders.view_assigned', 'work_orders.manage_assigned', 'documents.view', 'messages.view', 'messages.send'],
         ];

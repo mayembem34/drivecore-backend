@@ -244,3 +244,44 @@ vehicles are excluded. Compliance expiry output uses `d15`; `d14` remains a quer
 Uploads with an expiry require an explicit document category. See OpenAPI 0.9.0 for the
 request/response contract and failure responses. Frontend integration and production
 deployment are separate from this backend change.
+
+### Heavy equipment and enterprise maintenance (M18)
+
+Run migrations and the normal role seeder. Digital asset fields now include engine hours,
+primary meter, heavy-equipment categories, dealer responsibility and warranty dates.
+Existing assets default to vehicle/km/internal workshop and existing parts default to
+brand_new_oem; populate actual asset, warranty and part-condition data during rollout.
+Compliance-only renewals accept partial/null values even while rented or reserved and
+require vehicles.manage or documents.manage; they never change physical status or values.
+
+Work orders default to the asset maintenance route. An internal repair on an external
+dealer asset under warranty requires an authorized manager/system administrator, a reason
+of at least ten characters, audit and GM/COO ratification notification. Generated PM and
+incident orders use the same guard; start checks warranty again. Existing configured
+repair-approval policies remain in force. Starting any order now requires LOTO verification
+and tag number; completing any order requires all three RTS tests and planner/manager
+names. This applies to existing open/in-progress orders too. Recorder identities/timestamps
+are supplied by the server; sign-off names are staff attestations rather than verified
+external e-signatures. A safety hold or active rental prevents asset release.
+
+PM supports distance, calendar days and engine hours. Completion records current meters
+and recomputes the next hour service. Repeated/concurrent generation for an open service
+cycle returns 409. Yard checks apply to idle assets; daily checks require all nine named
+items and supervisor sign-off. Critical failures create a tier-2 incident, hold the asset
+and notify Maintenance/HSE. Passing a later check does not clear that incident. HSE defaults
+include the existing inspection view/manage permissions; auditors/viewers remain read-only.
+Company permission overrides are preserved. Assigned engineers/drivers retain asset scope.
+
+Incidents expose four SLA tiers and operational timestamps. Deadlines use configured
+tier-specific admin targets; unset targets remain unset. Breach escalation is evaluated
+on incident writes, with computed breach status on reads. Critical RCA defaults to 48 hours
+from occurrence, using the configured root_cause_analysis_hours value when supplied.
+Critical incidents cannot close or downgrade until all five whys and corrective/preventive
+actions are recorded. An omitted root-cause summary uses the fifth why. Completing a repair
+while critical RCA is pending keeps the asset held; closing the RCA-complete incident can
+release an otherwise safe asset with a completed RTS-certified repair. No recurring report
+or SLA scan has been scheduled by this milestone.
+
+Used/refurbished parts are rejected on writes and consumption, including legacy stock
+explicitly marked that way. API contracts are in OpenAPI 0.10.0. M19–M20 lease execution,
+return settlement, commissions, executive reporting and telematics remain separate work.
