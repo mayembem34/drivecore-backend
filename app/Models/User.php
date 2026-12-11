@@ -15,7 +15,7 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Collection;
 use Laravel\Sanctum\HasApiTokens;
 
-#[Fillable(['name', 'email', 'password'])]
+#[Fillable(['driver_licence_class', 'driver_licence_expires_at', 'medical_clearance_expires_at', 'hse_certification_expires_at', 'name', 'email', 'password'])]
 #[Hidden(['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes', 'auth_version'])]
 class User extends Authenticatable
 {
@@ -51,7 +51,7 @@ class User extends Authenticatable
     protected function casts(): array
     {
         return [
-            'email_verified_at' => 'datetime',
+            'driver_licence_expires_at' => 'immutable_date', 'medical_clearance_expires_at' => 'immutable_date', 'hse_certification_expires_at' => 'immutable_date', 'email_verified_at' => 'datetime',
             'is_active' => 'boolean',
             'is_platform_admin' => 'boolean',
             'two_factor_secret' => 'encrypted', 'two_factor_recovery_codes' => 'encrypted:array', 'two_factor_confirmed_at' => 'immutable_datetime', 'password' => 'hashed', 'must_change_password' => 'boolean', 'auth_version' => 'integer',

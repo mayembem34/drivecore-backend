@@ -159,14 +159,15 @@ class ApiFoundationTest extends TestCase
         [$customer,$vehicle] = $this->records($company, $branch);
         $reservation = Reservation::create(['company_id' => $company->id, 'branch_id' => $branch->id, 'customer_id' => $customer->id, 'vehicle_id' => $vehicle->id, 'created_by' => $user->id, 'starts_at' => now()->subMinute(), 'ends_at' => now()->addDay()]);
         $rentalId = $this->postJson('/api/v1/rentals', ['reservation_id' => $reservation->id])->assertCreated()->json('data.id');
+        $this->postJson('/api/v1/rentals/'.$rentalId.'/sign-contract', $this->contractEvidence())->assertOk();
         $this->postJson('/api/v1/rentals', ['reservation_id' => $reservation->id])->assertConflict();
         $this->postJson('/api/v1/reservations/'.$reservation->id.'/cancel')->assertConflict();
-        $this->postJson('/api/v1/rentals/'.$rentalId.'/return', ['odometer' => 10, 'notes' => 'Checked', 'vehicle_status' => 'available'])->assertConflict();
-        $this->postJson('/api/v1/rentals/'.$rentalId.'/handover', ['odometer' => 20, 'notes' => 'Inspection completed'])->assertOk()->assertJsonPath('data.status', 'active');
+        $this->postJson('/api/v1/rentals/'.$rentalId.'/return', ['inspection' => $this->inspectionEvidence(), 'odometer' => 10, 'notes' => 'Checked', 'vehicle_status' => 'available'])->assertConflict();
+        $this->postJson('/api/v1/rentals/'.$rentalId.'/handover', ['inspection' => $this->inspectionEvidence(), 'odometer' => 20, 'notes' => 'Inspection completed'])->assertOk()->assertJsonPath('data.status', 'active');
         $this->assertDatabaseHas('vehicles', ['id' => $vehicle->id, 'status' => 'rented']);
-        $this->postJson('/api/v1/rentals/'.$rentalId.'/handover', ['odometer' => 20, 'notes' => 'Duplicate'])->assertConflict();
-        $this->postJson('/api/v1/rentals/'.$rentalId.'/return', ['odometer' => 19, 'notes' => 'Checked', 'vehicle_status' => 'available'])->assertUnprocessable();
-        $this->postJson('/api/v1/rentals/'.$rentalId.'/return', ['odometer' => 120, 'notes' => 'Damage inspected', 'vehicle_status' => 'damaged'])->assertOk()->assertJsonPath('data.status', 'returned');
+        $this->postJson('/api/v1/rentals/'.$rentalId.'/handover', ['inspection' => $this->inspectionEvidence(), 'odometer' => 20, 'notes' => 'Duplicate'])->assertConflict();
+        $this->postJson('/api/v1/rentals/'.$rentalId.'/return', ['inspection' => $this->inspectionEvidence(), 'odometer' => 19, 'notes' => 'Checked', 'vehicle_status' => 'available'])->assertUnprocessable();
+        $this->postJson('/api/v1/rentals/'.$rentalId.'/return', ['inspection' => $this->inspectionEvidence(), 'odometer' => 120, 'notes' => 'Damage inspected', 'vehicle_status' => 'damaged'])->assertOk()->assertJsonPath('data.status', 'returned');
         $this->assertDatabaseHas('vehicles', ['id' => $vehicle->id, 'status' => 'damaged', 'odometer' => 120]);
         $this->assertDatabaseHas('reservations', ['id' => $reservation->id, 'status' => 'completed']);
     }

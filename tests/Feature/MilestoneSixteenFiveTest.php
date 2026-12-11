@@ -87,12 +87,13 @@ class MilestoneSixteenFiveTest extends TestCase
         $this->patchJson('/api/v1/customers/'.$customer.'/credit', ['credit_limit_minor' => 1000000])->assertOk();
         $res = $this->postJson('/api/v1/quotations/'.$quote.'/convert')->assertOk()->json('data.reservation_ids.0');
         $rental = $this->postJson('/api/v1/rentals', ['reservation_id' => $res])->assertCreated()->json('data.id');
+        $this->postJson('/api/v1/rentals/'.$rental.'/sign-contract', $this->contractEvidence())->assertOk();
         $this->postJson('/api/v1/rentals/'.$rental.'/amend', ['type' => 'rate_change', 'daily_rate_minor' => 200, 'reason' => 'New agreed rate'])->assertOk()->assertJsonPath('data.amended_daily_rate_minor', 200);
         $this->postJson('/api/v1/rentals/'.$rental.'/deposit', ['status' => 'held', 'amount_minor' => 1000, 'reason' => 'Deposit received'])->assertOk()->assertJsonPath('data.deposit_status', 'held');
         $this->postJson('/api/v1/rentals/'.$rental.'/deposit', ['status' => 'refunded', 'reason' => 'Refunded'])->assertOk()->assertJsonPath('data.deposit_status', 'refunded');
         $signature = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9d0AAAAASUVORK5CYII=';
-        $this->postJson('/api/v1/rentals/'.$rental.'/handover', ['odometer' => 1000, 'notes' => 'Out', 'inspection' => ['fuel_level_pct' => 100, 'signature_data_url' => $signature]])->assertOk();
-        $this->assertDatabaseHas('vehicle_inspections', ['rental_id' => $rental, 'signature_data_url' => $signature]);
+        $this->postJson('/api/v1/rentals/'.$rental.'/handover', ['inspection' => $this->inspectionEvidence(), 'odometer' => 1000, 'notes' => 'Out', 'inspection' => $this->inspectionEvidence(['fuel_level_pct' => 100, 'signature_data_url' => $signature, 'customer_acknowledged_by' => 'Customer'])])->assertOk();
+        $this->assertDatabaseHas('vehicle_inspections', ['rental_id' => $rental, 'signature_data_url' => $signature, 'customer_acknowledged_by' => 'Customer']);
     }
 
     public function test_threshold_matrix_and_financial_reports_access(): void

@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "DriveCore Backend API",
-    "version": "0.10.0",
-    "description": "DriveCore backend through M18: enterprise governance, heavy-equipment digital files, compliance renewals, warranty routing, yard/daily checks, multi-meter PM, LOTO and release certificates, OEM parts and tiered maintenance incident/RCA controls. Company/branch scope and existing configurable approval/operational policies apply. M19–M20 remain subsequent milestones."
+    "version": "0.11.0",
+    "description": "DriveCore backend through M19: existing enterprise governance and maintenance plus dual-path lease execution, driver licence/medical/HSE clearance, eleven-point inspections, six-slot geotagged evidence, return variance and four-stage deposit settlement. Existing permissions, company/branch scope and configurable policy targets apply. M20 remains subsequent."
   },
   "servers": [
     {
@@ -3735,7 +3735,7 @@
     "/api/v1/rentals/{rental}/handover": {
       "post": {
         "summary": "Hand over a draft rental",
-        "description": "Requires rentals.manage, or driver role assigned to this rental and within company/branch scope. Authorization and state are rechecked after row locking. Odometer cannot decrease. Handover is allowed before or after the scheduled period while rental is draft, vehicle available and reservation confirmed; a scheduled time and signed delta_minutes are audited.",
+        "description": "Preserves existing KYC, payment, credit, fleet readiness and assignment policies. Requires either both stored contract e-signatures OR an uploaded rental contract document. Assigned driver needs current licence/medical/HSE dates; self-drive customer licence checked when set. All six critical inspection checks must pass. Eleven-point inspection mandatory; all six distinct geotagged photo slots required if company setting enabled. Customer acknowledgement signature optional; if supplied, valid PNG plus name required. Failed validation rolls back operational, inspection and finance changes.",
         "security": [
           {
             "bearerAuth": []
@@ -3857,7 +3857,7 @@
     "/api/v1/rentals/{rental}/return": {
       "post": {
         "summary": "Return an active rental",
-        "description": "Requires rentals.manage, or driver role assigned to this rental and within company/branch scope. Authorization and state are rechecked after row locking. Odometer cannot decrease. Return requires an active rental. M6 does not generate invoices or accept extra charges; those are M8 features.",
+        "description": "Requires active rental and non-decreasing meters. Records return inspection and creates exactly one draft settlement transactionally alongside the existing base-rental draft invoice. Damage is entered through the maintenance/operations settlement endpoint. Eleven-point inspection mandatory; all six distinct geotagged photo slots required if company setting enabled. Customer acknowledgement signature optional; if supplied, valid PNG plus name required. Failed validation rolls back operational, inspection and finance changes.",
         "security": [
           {
             "bearerAuth": []
@@ -4285,8 +4285,8 @@
     },
     "/api/v1/users/{user}": {
       "patch": {
-        "summary": "Update user access in a company",
-        "description": "Requires users.manage and whole-company access. company_id is required in JSON. Only role, branch_id and is_active may change. Self access changes return 409. Company administrators cannot change global roles or activation for multi-company users (409), or manage platform accounts (404). Platform administrators may change global access for multi-company users. Deactivation revokes personal access tokens; existing sessions are denied by active-account middleware. Role assignments are global in this version.",
+        "summary": "Update company user access or driver clearance",
+        "description": "Existing users.administer permission controls role/branch/is_active. Driver clearance fields may also be updated by hr-admin-manager, hse-officer or system-administrator. Requires company_id and whole-company membership; cross-company users return 404. Credential-only access never permits access-field changes. Non-platform actors cannot change shared multi-company credentials (409). Existing access/self/privileged-account safeguards remain.",
         "security": [
           {
             "bearerAuth": []
@@ -4413,6 +4413,34 @@
                   },
                   "is_active": {
                     "type": "boolean"
+                  },
+                  "driver_licence_class": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 32
+                  },
+                  "driver_licence_expires_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date"
+                  },
+                  "medical_clearance_expires_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date"
+                  },
+                  "hse_certification_expires_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "date"
                   }
                 }
               }
@@ -5512,6 +5540,9 @@
                   },
                   "operational_targets": {
                     "$ref": "#/components/schemas/OperationalTargets"
+                  },
+                  "return_settlement_defaults": {
+                    "$ref": "#/components/schemas/ReturnSettlementDefaults"
                   }
                 }
               }
@@ -5679,7 +5710,8 @@
             },
             "description": "Use attachment disposition instead of inline"
           }
-        ]
+        ],
+        "description": " Rental PDFs include Phase 4 signatures, Phase 5/7 inspection certificates, geotag evidence references and settlement summary. External resources, PHP and JavaScript disabled."
       }
     },
     "/api/v1/invoices": {
@@ -22151,7 +22183,8 @@
               }
             }
           }
-        }
+        },
+        "description": " Once a return settlement exists, legacy deposit mutation returns 409; use approved settlement finalization."
       }
     },
     "/api/v1/work-orders/{work_order}": {
@@ -25768,6 +25801,573 @@
         },
         "description": ""
       }
+    },
+    "/api/v1/rentals/{rental}/sign-contract": {
+      "parameters": [
+        {
+          "name": "rental",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      ],
+      "post": {
+        "summary": "Record customer and guarantor contract e-signatures",
+        "description": "rentals.manage OR quotations.manage, scoped draft rentals only (409 otherwise). Server generates UTC times, recorder ID and SOP-360-v2 terms version. Audits rental.contract_signed without image data.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Rental"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied or disabled account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or outside company/branch scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicting workflow state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "HTTPS required for credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContractSignatureInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rentals/{rental}/settlement": {
+      "parameters": [
+        {
+          "name": "rental",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      ],
+      "get": {
+        "summary": "Read scoped return settlement and ordered approval stages",
+        "description": "rentals.view or invoices.view or maintenance/operations/credit-control/general-manager role. Cross-company/branch records 404.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RentalSettlement"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied or disabled account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or outside company/branch scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicting workflow state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "HTTPS required for credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Revise draft or rejected damage assessment",
+        "description": "maintenance-manager or operations-manager; platform administrator break-glass allowed. Only draft/rejected; other states 409. Recomputes totals; client totals ignored.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RentalSettlement"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied or disabled account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or outside company/branch scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicting workflow state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "HTTPS required for credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettlementDamageInput"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rentals/{rental}/settlement/submit-approval": {
+      "parameters": [
+        {
+          "name": "rental",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      ],
+      "post": {
+        "summary": "Submit four-stage deposit settlement approval",
+        "description": "rentals.manage or maintenance/operations manager. Captures exact deductions; operations-manager → maintenance-manager → credit-control-manager → general-manager, each different and different from requester, via existing approval engine. Rejection allows edit/resubmission; duplicate submission 409.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RentalSettlement"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied or disabled account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or outside company/branch scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicting workflow state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "HTTPS required for credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rentals/{rental}/settlement/finalize": {
+      "parameters": [
+        {
+          "name": "rental",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      ],
+      "post": {
+        "summary": "Finalize approved deposit settlement and accounting",
+        "description": "invoices.manage or finance-manager. Requires approved exact linked request and all stages complete (422 otherwise). Locks rental/settlement; balanced Dr2200 deposit, Dr1100 excess balance, Cr4000 deductions, Cr1000 refund. Creates issued balance-only zero-VAT settlement invoice if amount due, without posting revenue twice. Updates deposit status and audit. Duplicate finalization 422; legacy deposit mutation blocked once settlement exists. Use approved credit notes for invoice corrections.",
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "sessionAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RentalSettlement"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthenticated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Permission denied or disabled account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or outside company/branch scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicting workflow state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "HTTPS required for credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -26358,7 +26958,8 @@
         "type": "object",
         "required": [
           "odometer",
-          "notes"
+          "notes",
+          "inspection"
         ],
         "properties": {
           "odometer": {
@@ -26371,6 +26972,13 @@
           },
           "inspection": {
             "$ref": "#/components/schemas/SignatureInspectionInput"
+          },
+          "engine_hours": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 999999999.9,
+            "multipleOf": 0.1,
+            "description": "Required for primary_meter=hours and at return whenever handover recorded engine hours. Cannot decrease."
           }
         }
       },
@@ -26379,7 +26987,8 @@
         "required": [
           "odometer",
           "notes",
-          "vehicle_status"
+          "vehicle_status",
+          "inspection"
         ],
         "properties": {
           "odometer": {
@@ -26399,6 +27008,13 @@
           },
           "inspection": {
             "$ref": "#/components/schemas/SignatureInspectionInput"
+          },
+          "engine_hours": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 999999999.9,
+            "multipleOf": 0.1,
+            "description": "Required for primary_meter=hours and at return whenever handover recorded engine hours. Cannot decrease."
           }
         }
       },
@@ -27590,6 +28206,36 @@
               "integer",
               "null"
             ]
+          },
+          "contract_signatures": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ContractSignatures"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "handover_engine_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "return_engine_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "settlement_rate_snapshot": {
+            "type": [
+              "object",
+              "null"
+            ]
           }
         }
       },
@@ -28129,6 +28775,34 @@
               "integer",
               "null"
             ]
+          },
+          "driver_licence_class": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 32
+          },
+          "driver_licence_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "medical_clearance_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "hse_certification_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
           }
         }
       },
@@ -28483,6 +29157,9 @@
                 }
               }
             }
+          },
+          "return_settlement_defaults": {
+            "$ref": "#/components/schemas/ReturnSettlementDefaults"
           }
         }
       },
@@ -28583,6 +29260,24 @@
             "type": "string",
             "format": "date-time",
             "readOnly": true
+          },
+          "daily_hours_limit": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 999999999.9
+          },
+          "excess_hours_rate_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "fuel_shortage_pct_rate_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
           }
         }
       },
@@ -28622,7 +29317,8 @@
           },
           "fuel_level_pct": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "maximum": 100
           },
           "exterior_ok": {
             "type": "boolean"
@@ -28649,14 +29345,15 @@
             "type": [
               "string",
               "null"
-            ]
+            ],
+            "maxLength": 10000
           },
           "customer_acknowledged_by": {
             "type": [
               "string",
               "null"
             ],
-            "maxLength": 120
+            "maxLength": 140
           },
           "customer_acknowledged_at": {
             "type": [
@@ -28684,9 +29381,75 @@
             "type": [
               "string",
               "null"
+            ],
+            "maxLength": 204822,
+            "description": "Optional PNG acknowledgement signature, <=150 KB decoded. Requires customer_acknowledged_by when supplied; timestamp is server-generated."
+          },
+          "engine_oil_coolant_ok": {
+            "type": [
+              "boolean",
+              "null"
             ]
+          },
+          "hydraulics_hoses_ok": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "electrical_24v_ok": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "brakes_ok": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "tyres_tracks_ok": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "safety_gear_ok": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "gps_telemetry_ok": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "tools_spare_ok": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "photos": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "$ref": "#/components/schemas/InspectionPhoto"
+            },
+            "description": "Distinct slots; all six required when require_inspection_photos=true."
+          },
+          "engine_hours": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
           }
-        }
+        },
+        "description": "Historical rows may have null M19 safety booleans and no photo metadata; migrations do not invent evidence."
       },
       "MaintenanceSchedule": {
         "type": "object",
@@ -30870,6 +31633,24 @@
           },
           "is_active": {
             "type": "boolean"
+          },
+          "daily_hours_limit": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 999999999.9
+          },
+          "excess_hours_rate_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "fuel_shortage_pct_rate_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
           }
         },
         "required": [
@@ -31917,46 +32698,80 @@
       "SignatureInspectionInput": {
         "type": "object",
         "properties": {
-          "company_id": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "branch_id": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "rental_id": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "vehicle_id": {
-            "type": "integer",
-            "minimum": 1
-          },
-          "recorded_by": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "minimum": 1
-          },
-          "type": {
-            "type": "string",
-            "maxLength": 16
-          },
-          "odometer": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "fuel_level_pct": {
-            "type": "integer",
-            "minimum": 0
-          },
           "exterior_ok": {
             "type": "boolean"
           },
           "interior_ok": {
             "type": "boolean"
+          },
+          "documents_ok": {
+            "type": "boolean"
+          },
+          "engine_oil_coolant_ok": {
+            "type": "boolean"
+          },
+          "hydraulics_hoses_ok": {
+            "type": "boolean"
+          },
+          "electrical_24v_ok": {
+            "type": "boolean"
+          },
+          "brakes_ok": {
+            "type": "boolean"
+          },
+          "tyres_tracks_ok": {
+            "type": "boolean"
+          },
+          "safety_gear_ok": {
+            "type": "boolean"
+          },
+          "gps_telemetry_ok": {
+            "type": "boolean"
+          },
+          "tools_spare_ok": {
+            "type": "boolean"
+          },
+          "fuel_level_pct": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "signature_data_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 204822,
+            "description": "Optional PNG acknowledgement signature, <=150 KB decoded. Requires customer_acknowledged_by when supplied; timestamp is server-generated."
+          },
+          "customer_acknowledged_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 140
+          },
+          "customer_acknowledged_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "damage_notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          },
+          "photos": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "$ref": "#/components/schemas/InspectionPhoto"
+            },
+            "description": "Distinct slots; all six required when require_inspection_photos=true."
           },
           "tyres_ok": {
             "type": "boolean"
@@ -31969,57 +32784,23 @@
           },
           "accessories_ok": {
             "type": "boolean"
-          },
-          "documents_ok": {
-            "type": "boolean"
-          },
-          "damage_notes": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "customer_acknowledged_by": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 120
-          },
-          "customer_acknowledged_at": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          },
-          "id": {
-            "type": "integer",
-            "minimum": 1,
-            "readOnly": true
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "readOnly": true
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "readOnly": true
-          },
-          "signature_data_url": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "maxLength": 204822,
-            "description": "PNG data URL; decoded PNG must be at most 150 KB."
           }
         },
         "required": [
+          "exterior_ok",
+          "interior_ok",
+          "documents_ok",
+          "engine_oil_coolant_ok",
+          "hydraulics_hoses_ok",
+          "electrical_24v_ok",
+          "brakes_ok",
+          "tyres_tracks_ok",
+          "safety_gear_ok",
+          "gps_telemetry_ok",
+          "tools_spare_ok",
           "fuel_level_pct"
-        ]
+        ],
+        "description": "Every new handover and return records all eleven checks. All six critical checks must pass for handover. Digital acknowledgement optional under the consolidated M20B update."
       },
       "Invoice": {
         "type": "object",
@@ -33750,6 +34531,480 @@
             "maxLength": 10000
           }
         }
+      },
+      "ContractSignatureInput": {
+        "type": "object",
+        "properties": {
+          "customer_name": {
+            "type": "string",
+            "maxLength": 140
+          },
+          "guarantor_name": {
+            "type": "string",
+            "maxLength": 140
+          },
+          "customer_signature_data_url": {
+            "type": "string",
+            "maxLength": 204822,
+            "pattern": "^data:image/png;base64,",
+            "description": "Actual PNG bytes, maximum decoded size 150 KB; rejected if MIME/bytes mismatch."
+          },
+          "guarantor_signature_data_url": {
+            "type": "string",
+            "maxLength": 204822,
+            "pattern": "^data:image/png;base64,",
+            "description": "Actual PNG bytes, maximum decoded size 150 KB; rejected if MIME/bytes mismatch."
+          }
+        },
+        "required": [
+          "customer_name",
+          "guarantor_name",
+          "customer_signature_data_url",
+          "guarantor_signature_data_url"
+        ]
+      },
+      "ContractSignatures": {
+        "type": "object",
+        "properties": {
+          "customer_name": {
+            "type": "string",
+            "maxLength": 140
+          },
+          "guarantor_name": {
+            "type": "string",
+            "maxLength": 140
+          },
+          "customer_signature_data_url": {
+            "type": "string",
+            "maxLength": 204822,
+            "pattern": "^data:image/png;base64,",
+            "description": "Actual PNG bytes, maximum decoded size 150 KB; rejected if MIME/bytes mismatch."
+          },
+          "guarantor_signature_data_url": {
+            "type": "string",
+            "maxLength": 204822,
+            "pattern": "^data:image/png;base64,",
+            "description": "Actual PNG bytes, maximum decoded size 150 KB; rejected if MIME/bytes mismatch."
+          },
+          "customer_signed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "guarantor_signed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "terms_version": {
+            "const": "SOP-360-v2"
+          },
+          "recorded_by": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "customer_name",
+          "guarantor_name",
+          "customer_signature_data_url",
+          "guarantor_signature_data_url"
+        ]
+      },
+      "InspectionPhoto": {
+        "type": "object",
+        "properties": {
+          "slot": {
+            "enum": [
+              "front",
+              "rear",
+              "left_side",
+              "right_side",
+              "interior_cab",
+              "engine_bay"
+            ]
+          },
+          "file_name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "mime_type": {
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp"
+            ]
+          },
+          "data_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 2796236,
+            "description": "JPEG/PNG/WebP bytes, <=2 MB decoded; matches mime_type. Either data_url or document_id, exclusively."
+          },
+          "document_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Photograph document in this exact rental/company/branch."
+          },
+          "captured_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Cannot be in the future."
+          },
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          }
+        },
+        "required": [
+          "slot",
+          "file_name",
+          "mime_type",
+          "captured_at",
+          "latitude",
+          "longitude"
+        ]
+      },
+      "RentalSettlement": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "company_id": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "branch_id": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "rental_id": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "handover_odometer": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "return_odometer": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "actual_km": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "allowed_km": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "excess_km": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "excess_km_rate_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "excess_km_fee_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "excess_hours_rate_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "excess_hours_fee_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "fuel_shortage_pct_rate_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "fuel_shortage_fee_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "late_hours": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "late_return_hourly_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "late_return_fee_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "damage_repair_estimate_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "total_deductions_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "security_deposit_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "net_refund_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "balance_due_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "handover_fuel_pct": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "return_fuel_pct": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "fuel_shortage_pct": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "handover_engine_hours": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 999999999.9,
+            "multipleOf": 0.1
+          },
+          "return_engine_hours": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 999999999.9,
+            "multipleOf": 0.1
+          },
+          "actual_hours": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 999999999.9,
+            "multipleOf": 0.1
+          },
+          "allowed_hours": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 999999999.9,
+            "multipleOf": 0.1
+          },
+          "excess_hours": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 999999999.9,
+            "multipleOf": 0.1
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "pending_approval",
+              "approved",
+              "rejected",
+              "finalized"
+            ]
+          },
+          "damage_notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "work_order_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "approval_request_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "gl_journal_entry_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "final_invoice_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "finalized_by": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1
+          },
+          "approval_status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approval_steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApprovalStep"
+            }
+          },
+          "approval_request": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finalized_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "finalized_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "description": "Authoritative server totals from frozen agreed rates; absent allowance means unlimited, absent rate zero. Fees round at minor-unit precision; late hours round up after reservation end. Prepaid fuel has no refill deduction. Only held deposit counts. Net refund=max(0,deposit-deductions); balance due=max(0,deductions-deposit)."
+      },
+      "SettlementDamageInput": {
+        "type": "object",
+        "properties": {
+          "damage_repair_estimate_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "damage_notes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 10000
+          },
+          "work_order_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Must be scoped to this asset/company/branch."
+          }
+        }
+      },
+      "ReturnSettlementDefaults": {
+        "type": "object",
+        "properties": {
+          "daily_hours_limit": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 999999999.9
+          },
+          "excess_hours_rate_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "fuel_shortage_pct_rate_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "daily_km_limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1000000000000
+          },
+          "excess_km_rate_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          },
+          "late_return_hourly_minor": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000000000000
+          }
+        },
+        "additionalProperties": false,
+        "description": "Admin-configured partial defaults; null clears. Agreed rate-card values take precedence. New rentals capture settlement_rate_snapshot; changes do not reprice existing snapshots. Legacy rentals lacking a snapshot use current company defaults combined with the existing rate-card snapshot. No hard-coded demo charges."
       }
     }
   },

@@ -13,10 +13,12 @@ use App\Models\Invoice;
 use App\Models\PurchaseOrder;
 use App\Models\Quotation;
 use App\Models\Rental;
+use App\Models\RentalSettlement;
 use App\Models\Vehicle;
 use App\Models\WorkOrder;
 use App\Support\CompanyAccess;
 use App\Support\DirectoryQuery;
+use App\Support\EnterpriseMaintenance;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
@@ -122,6 +124,15 @@ class ApprovalController extends Controller
                 $customer->update($a->policy_context['credit_change']);
                 $a->update(['applied_at' => now()]);
                 RecordAudit::write($r->user(), 'customer.credit_updated', $customer);
+            }
+            if ($a->type === 'refund_writeoff' && $a->entity_type === 'rental_settlement') {
+                $settlement = RentalSettlement::where('company_id', $a->company_id)->where('branch_id', $a->branch_id)->where('approval_request_id', $a->id)->lockForUpdate()->findOrFail($a->entity_id);
+                abort_unless($settlement->status === 'pending_approval', 409);
+                $settlement->update(['status' => $a->status]);
+                if ($a->status === 'approved') {
+                    $rental = Rental::findOrFail($settlement->rental_id);
+                    EnterpriseMaintenance::notify($r->user(), $rental->vehicle, ['finance-manager'], 'Settlement approved for finalization', 'Finalize approved return settlement for rental #'.$rental->id.'.');
+                }
             }
             RecordAudit::write($r->user(), 'approval.'.$a->status, $a, metadata: $metadata);
 

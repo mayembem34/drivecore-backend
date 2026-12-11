@@ -38,6 +38,7 @@ use App\Http\Controllers\Api\V1\QuotationController;
 use App\Http\Controllers\Api\V1\ReadinessController;
 use App\Http\Controllers\Api\V1\RecordPdfController;
 use App\Http\Controllers\Api\V1\RentalController;
+use App\Http\Controllers\Api\V1\RentalSettlementController;
 use App\Http\Controllers\Api\V1\RequisitionController;
 use App\Http\Controllers\Api\V1\ReservationController;
 use App\Http\Controllers\Api\V1\RolePermissionController;
@@ -184,6 +185,11 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         }
         Route::apiResource('rentals', RentalController::class)->only(['index', 'show', 'store']);
         Route::apiResource('documents', DocumentController::class)->only(['index', 'show', 'store']);
+        Route::get('rentals/{rental}/settlement', [RentalSettlementController::class, 'show']);
+        Route::patch('rentals/{rental}/settlement', [RentalSettlementController::class, 'update']);
+        Route::post('rentals/{rental}/settlement/submit-approval', [RentalSettlementController::class, 'submit']);
+        Route::post('rentals/{rental}/settlement/finalize', [RentalSettlementController::class, 'finalize']);
+        Route::post('rentals/{rental}/sign-contract', [RentalController::class, 'signContract']);
         Route::post('rentals/{rental}/extend', [RentalController::class, 'extend'])->middleware('can:rentals.manage')->name('rentals.extend');
         Route::post('rentals/{rental}/assign-driver', [RentalController::class, 'assignDriver'])->middleware('can:rentals.manage')->name('rentals.assign-driver');
         Route::patch('customers/{customer}', [CustomerController::class, 'update'])->middleware('can:customers.manage')->name('customers.update');
@@ -227,7 +233,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         Route::get('vehicles/{vehicle}/summary', VehicleSummaryController::class)->middleware('can:vehicles.view');
         Route::get('users', [UserController::class, 'index'])->middleware('can:users.view')->name('users.index');
         Route::get('roles', [UserController::class, 'roles'])->middleware('can:roles.view')->name('roles.index');
-        Route::patch('users/{user}', [UserController::class, 'update'])->middleware('can:users.administer')->name('users.update');
+        Route::patch('users/{user}', [UserController::class, 'update'])->name('users.update');
         Route::post('users', [UserController::class, 'store'])->middleware('can:users.administer')->name('users.store');
     });
 });

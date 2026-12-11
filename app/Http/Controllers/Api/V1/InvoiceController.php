@@ -11,6 +11,7 @@ use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\Payment;
 use App\Models\Refund;
+use App\Models\RentalSettlement;
 use App\Support\ApprovalRules;
 use App\Support\CompanyAccess;
 use App\Support\DirectoryQuery;
@@ -112,6 +113,7 @@ class InvoiceController extends Controller
         return DB::transaction(function () use ($request, $invoice, $data, $price): RecordResource {
             $record = Invoice::lockForUpdate()->findOrFail($invoice);
             Gate::authorize('update', $record);
+            abort_if(RentalSettlement::where('final_invoice_id', $record->id)->exists(), 409, 'Use an approved credit note to correct a finalized settlement invoice.');
             abort_unless($record->status === 'draft', 409);
             $fields = collect($data)->except(['lines', 'discount_pct'])->all();
             if ($record->customer_id !== null && array_intersect(array_keys($fields), ['custom_customer_name', 'custom_customer_email', 'custom_customer_phone'])) {
@@ -133,6 +135,7 @@ class InvoiceController extends Controller
         return DB::transaction(function () use ($request, $invoice, $action, $journal): RecordResource {
             $record = Invoice::lockForUpdate()->findOrFail($invoice);
             Gate::authorize('update', $record);
+            abort_if(RentalSettlement::where('final_invoice_id', $record->id)->exists(), 409, 'Use an approved credit note to correct a finalized settlement invoice.');
             $net = $record->total_minor - $record->vat_minor;
             if ($action === 'issue') {
                 abort_unless($record->status === 'draft', 409);

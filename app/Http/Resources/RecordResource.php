@@ -15,6 +15,7 @@ use App\Models\Part;
 use App\Models\PurchaseOrder;
 use App\Models\Quotation;
 use App\Models\Rental;
+use App\Models\RentalSettlement;
 use App\Models\Reservation;
 use App\Models\StockMovement;
 use App\Models\Vehicle;
@@ -83,6 +84,12 @@ class RecordResource extends JsonResource
         }
         if ($this->resource instanceof MaintenanceSchedule) {
             $data['due_status'] = $this->resource->getAttribute('due_status');
+        }
+        if ($this->resource instanceof RentalSettlement) {
+            $data['approval_status'] = $this->resource->approvalRequest?->status;
+            $data['approval_steps'] = $this->resource->approvalRequest?->steps->toArray() ?? [];
+            $data['finalized_by_name'] = $this->resource->finalizer?->name;
+            $data['approval_request'] = $this->resource->approvalRequest ? (new self($this->resource->approvalRequest))->toArray($request) : null;
         }
         if ($this->resource instanceof Rental) {
             $data['inspection_diff'] = RecordInspection::difference($this->resource);

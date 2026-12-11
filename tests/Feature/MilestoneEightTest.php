@@ -129,10 +129,11 @@ class MilestoneEightTest extends TestCase
         $quote = $this->postJson('/api/v1/quotations', ['company_id' => $company->id, 'branch_id' => $branch->id, 'customer_id' => $customer->id, 'vehicle_ids' => [$vehicle->id], 'starts_at' => now()->toISOString(), 'ends_at' => now()->addDays(3)->toISOString(), 'discount_pct' => 10])->assertCreated()->json('data.id');
         $reservation = $this->postJson('/api/v1/quotations/'.$quote.'/convert')->assertOk()->json('data.reservation_ids.0');
         $rental = $this->postJson('/api/v1/rentals', ['reservation_id' => $reservation])->assertCreated()->json('data.id');
-        $this->postJson('/api/v1/rentals/'.$rental.'/handover', ['odometer' => $vehicle->odometer, 'notes' => 'Handover'])->assertOk();
+        $this->postJson('/api/v1/rentals/'.$rental.'/sign-contract', $this->contractEvidence())->assertOk();
+        $this->postJson('/api/v1/rentals/'.$rental.'/handover', ['inspection' => $this->inspectionEvidence(), 'odometer' => $vehicle->odometer, 'notes' => 'Handover'])->assertOk();
         $company->update(['vat_rate_pct' => 20]);
         $vehicle->update(['daily_rate_minor' => 99000]);
-        $response = $this->postJson('/api/v1/rentals/'.$rental.'/return', ['odometer' => $vehicle->odometer + 100, 'notes' => 'Return', 'vehicle_status' => 'available', 'extra_charge_minor' => 1000, 'extra_charge_description' => 'Cleaning'])->assertOk();
+        $response = $this->postJson('/api/v1/rentals/'.$rental.'/return', ['inspection' => $this->inspectionEvidence(), 'odometer' => $vehicle->odometer + 100, 'notes' => 'Return', 'vehicle_status' => 'available', 'extra_charge_minor' => 1000, 'extra_charge_description' => 'Cleaning'])->assertOk();
         $invoice = Invoice::findOrFail($response->json('data.invoice_id'));
         $this->assertSame(31000, $invoice->subtotal_minor);
         $this->assertSame(3100, $invoice->discount_minor);
@@ -140,7 +141,7 @@ class MilestoneEightTest extends TestCase
         $this->assertSame(32085, $invoice->total_minor);
         $this->assertSame('draft', $invoice->status);
         $this->assertSame(2, $invoice->lines()->count());
-        $this->postJson('/api/v1/rentals/'.$rental.'/return', ['odometer' => $vehicle->odometer + 100, 'notes' => 'Again', 'vehicle_status' => 'available'])->assertConflict();
+        $this->postJson('/api/v1/rentals/'.$rental.'/return', ['inspection' => $this->inspectionEvidence(), 'odometer' => $vehicle->odometer + 100, 'notes' => 'Again', 'vehicle_status' => 'available'])->assertConflict();
         $this->assertDatabaseCount('invoices', 1);
     }
 

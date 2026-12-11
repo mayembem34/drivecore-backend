@@ -44,12 +44,12 @@ class MilestoneSixTest extends TestCase
         $vehicle = Vehicle::factory()->create(['company_id' => $company->id, 'branch_id' => $branch->id, 'status' => $status === 'active' ? 'rented' : 'available', 'odometer' => 100]);
         $reservation = Reservation::create(['company_id' => $company->id, 'branch_id' => $branch->id, 'customer_id' => $customer->id, 'vehicle_id' => $vehicle->id, 'created_by' => $actor->id, 'starts_at' => now()->addHour(), 'ends_at' => now()->addDay()]);
 
-        return Rental::create(['company_id' => $company->id, 'branch_id' => $branch->id, 'reservation_id' => $reservation->id, 'vehicle_id' => $vehicle->id, 'status' => $status, 'driver_user_id' => $driver?->id, 'handover_odometer' => $status === 'active' ? 100 : null]);
+        return Rental::create(['contract_signatures' => $this->contractEvidence(), 'company_id' => $company->id, 'branch_id' => $branch->id, 'reservation_id' => $reservation->id, 'vehicle_id' => $vehicle->id, 'status' => $status, 'driver_user_id' => $driver?->id, 'handover_odometer' => $status === 'active' ? 100 : null]);
     }
 
     private function driver(Company $company, ?Branch $branch = null): User
     {
-        $driver = User::factory()->create();
+        $driver = User::factory()->create(['driver_licence_expires_at' => today()->addYear(), 'medical_clearance_expires_at' => today()->addYear(), 'hse_certification_expires_at' => today()->addYear()]);
         $driver->assignRole('driver');
         $driver->companies()->attach($company->id, ['branch_id' => $branch?->id]);
 
@@ -120,18 +120,18 @@ class MilestoneSixTest extends TestCase
     {
         [$actor, $company, $branch] = $this->workspace();
         $early = $this->rental($actor, $company, $branch);
-        $this->postJson('/api/v1/rentals/'.$early->id.'/handover', ['odometer' => 99, 'notes' => 'Early'])->assertUnprocessable();
-        $this->postJson('/api/v1/rentals/'.$early->id.'/handover', ['odometer' => 101, 'notes' => 'Early confirmed'])->assertOk()->assertJsonPath('data.status', 'active');
+        $this->postJson('/api/v1/rentals/'.$early->id.'/handover', ['inspection' => $this->inspectionEvidence(), 'odometer' => 99, 'notes' => 'Early'])->assertUnprocessable();
+        $this->postJson('/api/v1/rentals/'.$early->id.'/handover', ['inspection' => $this->inspectionEvidence(), 'odometer' => 101, 'notes' => 'Early confirmed'])->assertOk()->assertJsonPath('data.status', 'active');
         $late = $this->rental($actor, $company, $branch);
         $late->reservation->update(['starts_at' => now()->subDays(2), 'ends_at' => now()->subDay()]);
-        $this->postJson('/api/v1/rentals/'.$late->id.'/handover', ['odometer' => 100, 'notes' => 'Late confirmed'])->assertOk();
-        $this->postJson('/api/v1/rentals/'.$late->id.'/handover', ['odometer' => 100, 'notes' => 'Duplicate'])->assertConflict();
+        $this->postJson('/api/v1/rentals/'.$late->id.'/handover', ['inspection' => $this->inspectionEvidence(), 'odometer' => 100, 'notes' => 'Late confirmed'])->assertOk();
+        $this->postJson('/api/v1/rentals/'.$late->id.'/handover', ['inspection' => $this->inspectionEvidence(), 'odometer' => 100, 'notes' => 'Duplicate'])->assertConflict();
         $restricted = $this->rental($actor, $company, $branch);
         $restricted->vehicle->update(['status' => 'maintenance']);
-        $this->postJson('/api/v1/rentals/'.$restricted->id.'/handover', ['odometer' => 100, 'notes' => 'Blocked'])->assertConflict();
+        $this->postJson('/api/v1/rentals/'.$restricted->id.'/handover', ['inspection' => $this->inspectionEvidence(), 'odometer' => 100, 'notes' => 'Blocked'])->assertConflict();
         $restricted->vehicle->update(['status' => 'available']);
         $restricted->reservation->update(['status' => 'cancelled']);
-        $this->postJson('/api/v1/rentals/'.$restricted->id.'/handover', ['odometer' => 100, 'notes' => 'Blocked'])->assertConflict();
+        $this->postJson('/api/v1/rentals/'.$restricted->id.'/handover', ['inspection' => $this->inspectionEvidence(), 'odometer' => 100, 'notes' => 'Blocked'])->assertConflict();
     }
 
     public function test_driver_assignment_creation_unassignment_and_validation(): void
@@ -166,12 +166,12 @@ class MilestoneSixTest extends TestCase
         Sanctum::actingAs($driver);
         $this->getJson('/api/v1/rentals?company_id='.$company->id)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $own->id);
         $this->getJson('/api/v1/rentals/'.$other->id)->assertNotFound();
-        $this->postJson('/api/v1/rentals/'.$other->id.'/handover', ['odometer' => 100, 'notes' => 'Forbidden'])->assertNotFound();
+        $this->postJson('/api/v1/rentals/'.$other->id.'/handover', ['inspection' => $this->inspectionEvidence(), 'odometer' => 100, 'notes' => 'Forbidden'])->assertNotFound();
         $this->postJson('/api/v1/rentals/'.$own->id.'/extend', ['ends_at' => now()->addDays(3)->toIso8601String()])->assertForbidden();
         $this->postJson('/api/v1/rentals/'.$own->id.'/assign-driver', ['driver_user_id' => null])->assertForbidden();
         $this->postJson('/api/v1/rentals', ['reservation_id' => $other->reservation_id])->assertForbidden();
-        $this->postJson('/api/v1/rentals/'.$own->id.'/handover', ['odometer' => 100, 'notes' => 'Assigned'])->assertOk();
-        $this->postJson('/api/v1/rentals/'.$own->id.'/return', ['odometer' => 110, 'notes' => 'Returned', 'vehicle_status' => 'available'])->assertOk();
+        $this->postJson('/api/v1/rentals/'.$own->id.'/handover', ['inspection' => $this->inspectionEvidence(), 'odometer' => 100, 'notes' => 'Assigned'])->assertOk();
+        $this->postJson('/api/v1/rentals/'.$own->id.'/return', ['inspection' => $this->inspectionEvidence(), 'odometer' => 110, 'notes' => 'Returned', 'vehicle_status' => 'available'])->assertOk();
         $this->assertDatabaseHas('vehicles', ['id' => $own->vehicle_id, 'odometer' => 110, 'status' => 'available']);
         $this->assertDatabaseHas('reservations', ['id' => $own->reservation_id, 'status' => 'completed']);
         $own->update(['driver_user_id' => null]);
@@ -258,7 +258,7 @@ class MilestoneSixTest extends TestCase
         [$actor, $company, $branch] = $this->workspace();
         $rental = $this->rental($actor, $company, $branch);
         $actor->syncRoles('viewer');
-        $this->postJson('/api/v1/rentals/'.$rental->id.'/handover', ['odometer' => 100, 'notes' => 'Forbidden'])->assertForbidden();
+        $this->postJson('/api/v1/rentals/'.$rental->id.'/handover', ['inspection' => $this->inspectionEvidence(), 'odometer' => 100, 'notes' => 'Forbidden'])->assertForbidden();
         $this->postJson('/api/v1/documents', [])->assertForbidden();
     }
 

@@ -32,6 +32,11 @@ class UpdateCompanySettingsRequest extends FormRequest
             'discount_approval_bands.*.approver_role' => ['present', 'nullable', Rule::in(['ceo', 'general-manager', 'finance-manager', 'system-administrator', 'commercial-manager', 'legal-compliance', 'coo', 'board-member', 'credit-control-manager', 'operations-manager', 'maintenance-manager'])],
             'operational_targets' => ['sometimes', 'array:'.implode(',', array_keys($targets))],
         ];
+        $rules['return_settlement_defaults'] = ['sometimes', 'array:daily_km_limit,daily_hours_limit,excess_km_rate_minor,excess_hours_rate_minor,fuel_shortage_pct_rate_minor,late_return_hourly_minor'];
+        foreach (['daily_km_limit', 'excess_km_rate_minor', 'excess_hours_rate_minor', 'fuel_shortage_pct_rate_minor', 'late_return_hourly_minor'] as $field) {
+            $rules['return_settlement_defaults.'.$field] = ['sometimes', 'nullable', 'integer', 'between:0,1000000000000'];
+        }
+        $rules['return_settlement_defaults.daily_hours_limit'] = ['sometimes', 'nullable', 'numeric', 'between:0,999999999.9', 'decimal:0,1'];
         foreach ($targets as $key => $definition) {
             $rules['operational_targets.'.$key] = ['sometimes', 'nullable', ($definition['integer'] ?? false) ? 'integer' : 'numeric', 'min:'.$definition['min'], 'max:'.$definition['max']];
         }

@@ -13,7 +13,7 @@ class Company extends Model
 
     protected $attributes = ['currency' => 'GHC', 'require_2fa_for_privileged' => true];
 
-    protected $fillable = ['discount_approval_bands', 'operational_targets', 'require_2fa_for_privileged', 'require_inspection_photos', 'distance_unit', 'volume_unit', 'fuel_efficiency_unit', 'weight_unit', 'name', 'currency', 'vat_rate_pct', 'discount_approval_threshold_pct'];
+    protected $fillable = ['return_settlement_defaults', 'discount_approval_bands', 'operational_targets', 'require_2fa_for_privileged', 'require_inspection_photos', 'distance_unit', 'volume_unit', 'fuel_efficiency_unit', 'weight_unit', 'name', 'currency', 'vat_rate_pct', 'discount_approval_threshold_pct'];
 
     protected static function booted(): void
     {
@@ -27,6 +27,6 @@ class Company extends Model
 
     protected function casts(): array
     {
-        return ['discount_approval_bands' => 'array', 'operational_targets' => 'array', 'require_2fa_for_privileged' => 'boolean', 'require_inspection_photos' => 'boolean', 'vat_rate_pct' => 'float', 'discount_approval_threshold_pct' => 'float'];
+        return ['return_settlement_defaults' => 'array', 'discount_approval_bands' => 'array', 'operational_targets' => 'array', 'require_2fa_for_privileged' => 'boolean', 'require_inspection_photos' => 'boolean', 'vat_rate_pct' => 'float', 'discount_approval_threshold_pct' => 'float'];
     }
 }

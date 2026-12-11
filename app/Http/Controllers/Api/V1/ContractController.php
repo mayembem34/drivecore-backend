@@ -10,6 +10,7 @@ use App\Models\Company;
 use App\Models\Quotation;
 use App\Models\Rental;
 use App\Models\RentalAmendment;
+use App\Models\RentalSettlement;
 use App\Models\Reservation;
 use App\Models\User;
 use App\Models\UserNotification;
@@ -86,6 +87,7 @@ class ContractController extends Controller
 
         return DB::transaction(function () use ($r, $id, $d, $journal): RecordResource {
             $rental = Rental::lockForUpdate()->findOrFail($id);
+            abort_if(RentalSettlement::where('rental_id', $rental->id)->exists(), 409, 'Use the return settlement to reconcile this deposit.');
             $amount = $d['status'] === 'held' ? $d['amount_minor'] : $rental->security_deposit_minor;
             abort_unless(($d['status'] === 'held' && $rental->deposit_status === 'none') || ($d['status'] !== 'held' && $rental->deposit_status === 'held'), 409);
             if ($d['status'] !== 'held') {

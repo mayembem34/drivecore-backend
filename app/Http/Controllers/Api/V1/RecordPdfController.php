@@ -7,7 +7,9 @@ use App\Http\Resources\RecordResource;
 use App\Models\Invoice;
 use App\Models\Quotation;
 use App\Models\Rental;
+use App\Models\RentalSettlement;
 use App\Models\Reservation;
+use App\Models\VehicleInspection;
 use App\Support\CompanyAccess;
 use App\Support\OperationalAccess;
 use Dompdf\Dompdf;
@@ -33,7 +35,9 @@ class RecordPdfController extends Controller
         $options->set('isPhpEnabled', false);
         $options->set('isJavascriptEnabled', false);
         $pdf = new Dompdf($options);
-        $pdf->loadHtml(view('pdf.record', ['title' => ucfirst($domain).' #'.$record->id, 'data' => (new RecordResource($record))->resolve($request), 'currency' => CompanyAccess::company($request->user(), $record->company_id)->currency])->render());
+        $inspections = $domain === 'rentals' ? VehicleInspection::where('rental_id', $record->id)->orderBy('id')->get() : collect();
+        $settlement = $domain === 'rentals' ? RentalSettlement::where('rental_id', $record->id)->first() : null;
+        $pdf->loadHtml(view('pdf.record', ['inspections' => $inspections, 'settlement' => $settlement, 'title' => ucfirst($domain).' #'.$record->id, 'data' => (new RecordResource($record))->resolve($request), 'currency' => CompanyAccess::company($request->user(), $record->company_id)->currency])->render());
         $pdf->setPaper('A4');
         $pdf->render();
 

@@ -11,6 +11,7 @@ use App\Models\Vehicle;
 use App\Support\CompanyAccess;
 use App\Support\CreditControl;
 use App\Support\FleetReadiness;
+use App\Support\LeaseExecution;
 use App\Support\OperationalAccess;
 use App\Support\RatePricing;
 use Carbon\CarbonImmutable;
@@ -44,7 +45,7 @@ final class TransitionRental
                 CreditControl::assertCanBook($reservation->customer_id, $value, $reservation->id);
                 $reservation->update(['reservation_value_minor' => $value]);
             }
-            $rental = Rental::create(['rate_card_snapshot' => $snapshot, 'rate_card_id' => $cardId, 'driver_user_id' => $driverId, 'company_id' => $reservation->company_id, 'branch_id' => $reservation->branch_id, 'vehicle_id' => $reservation->vehicle_id, 'reservation_id' => $reservation->id, 'status' => 'draft']);
+            $rental = Rental::create(['settlement_rate_snapshot' => array_replace(Company::findOrFail($reservation->company_id)->return_settlement_defaults ?? [], $snapshot ?? []), 'rate_card_snapshot' => $snapshot, 'rate_card_id' => $cardId, 'driver_user_id' => $driverId, 'company_id' => $reservation->company_id, 'branch_id' => $reservation->branch_id, 'vehicle_id' => $reservation->vehicle_id, 'reservation_id' => $reservation->id, 'status' => 'draft']);
             RecordAudit::write($user, 'rental.created', $rental);
             if ($driverId !== null) {
                 RecordAudit::write($user, 'rental.driver_assigned', $rental);
@@ -73,6 +74,8 @@ final class TransitionRental
                 if ($data['odometer'] < $vehicle->odometer) {
                     throw ValidationException::withMessages(['odometer' => 'Odometer cannot decrease.']);
                 }
+                $executionMethod = LeaseExecution::executionMethod($rental);
+                LeaseExecution::driver($rental);
                 $rental->fill(['status' => 'active', 'handed_over_at' => now(), 'handover_odometer' => $data['odometer'], 'handover_notes' => $data['notes']]);
                 $vehicle->update(['status' => 'rented', 'odometer' => $data['odometer']]);
             } elseif ($action === 'return') {
@@ -87,10 +90,24 @@ final class TransitionRental
             } else {
                 abort(422, 'Unknown rental transition.');
             }
+            $hours = $data['engine_hours'] ?? null;
+            if (($vehicle->primary_meter === 'hours' || $rental->handover_engine_hours !== null) && $hours === null) {
+                throw ValidationException::withMessages(['engine_hours' => 'An engine-hour reading is required for this asset.']);
+            }
+            if ($hours !== null) {
+                if ((float) $hours < max((float) $vehicle->engine_hours, (float) $rental->handover_engine_hours)) {
+                    throw ValidationException::withMessages(['engine_hours' => 'Engine hours cannot decrease.']);
+                }
+                $vehicle->update(['engine_hours' => $hours]);
+                $rental->setAttribute($action === 'handover' ? 'handover_engine_hours' : 'return_engine_hours', $hours);
+            }
             RecordInspection::handle($user, $rental, $action, $data);
             $rental->save();
+            if ($action === 'return') {
+                (new CreateRentalSettlement)->handle($user, $rental);
+            }
             $scheduled = $action === 'handover' ? $reservation->starts_at : $reservation->ends_at;
-            RecordAudit::write($user, 'rental.'.$action, $rental, metadata: ['scheduled_at' => $scheduled->toISOString(), 'delta_minutes' => (int) $scheduled->diffInMinutes(now(), false)]);
+            RecordAudit::write($user, 'rental.'.$action, $rental, metadata: ['execution_method' => $executionMethod ?? null, 'scheduled_at' => $scheduled->toISOString(), 'delta_minutes' => (int) $scheduled->diffInMinutes(now(), false)]);
 
             return $rental;
         }, 3);
