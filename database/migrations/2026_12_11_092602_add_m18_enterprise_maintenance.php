@@ -40,6 +40,7 @@ return new class extends Migration
                 $t->timestampTz($name)->nullable();
             }
             $t->json('rca')->nullable();
+            $t->index(['vehicle_id', 'loto_required', 'status'], 'incident_asset_safety_idx');
         });
         Schema::table('work_orders', function (Blueprint $t): void {
             $t->string('maintenance_route', 24)->default('internal_workshop');
@@ -56,6 +57,7 @@ return new class extends Migration
             $t->timestampTz('loto_verified_at')->nullable();
             $t->json('rts_certificate')->nullable();
             $t->foreignId('incident_id')->nullable()->constrained('vehicle_incidents')->nullOnDelete();
+            $t->index(['schedule_id', 'status'], 'work_order_schedule_state_idx');
         });
         foreach (['yard_preservations', 'daily_inspections'] as $name) {
             Schema::create($name, function (Blueprint $t) use ($name): void {
@@ -94,12 +96,14 @@ return new class extends Migration
         Schema::dropIfExists('daily_inspections');
         Schema::dropIfExists('yard_preservations');
         Schema::table('work_orders', function (Blueprint $t): void {
+            $t->dropIndex('work_order_schedule_state_idx');
             $t->dropConstrainedForeignId('incident_id');
             $t->dropConstrainedForeignId('warranty_override_user_id');
             $t->dropConstrainedForeignId('loto_verified_user_id');
             $t->dropColumn(['maintenance_route', 'dealer_name', 'warranty_override_reason', 'warranty_override_by', 'requires_ratification', 'sla_tier', 'loto_verified', 'loto_tag_number', 'loto_verified_by', 'loto_verified_at', 'rts_certificate']);
         });
         Schema::table('vehicle_incidents', function (Blueprint $t): void {
+            $t->dropIndex('incident_asset_safety_idx');
             $t->date('occurred_at')->change();
             $t->dropColumn(['sla_tier', 'loto_required', 'triaged_at', 'diagnosed_at', 'parts_issued_at', 'repaired_at', 'gm_escalated_at', 'rca_due_at', 'rca']);
         });
