@@ -12,6 +12,7 @@ use App\Support\AccountSessions;
 use App\Support\CompanyAccess;
 use App\Support\CompanyPermissions;
 use App\Support\DirectoryQuery;
+use App\Support\LeaseExecution;
 use App\Support\RoleCatalog;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -76,7 +77,14 @@ class UserController extends Controller
     public function update(Request $request, int $user): ManagedUserResource
     {
         $company = $this->workspace($request);
-        $data = $request->validate(['branch_id' => ['sometimes', 'nullable', 'integer', 'min:1'], 'role' => ['sometimes', Rule::in(RoleCatalog::all())], 'is_active' => ['sometimes', 'boolean']]);
+        $canAdminister = $request->user()->can('users.administer');
+        abort_unless($canAdminister || $request->user()->hasAnyRole(['hr-admin-manager', 'hse-officer', 'system-administrator']), 403);
+        abort_if(! $canAdminister && $request->hasAny(['branch_id', 'role', 'is_active']), 403);
+        $rules = ['branch_id' => ['sometimes', 'nullable', 'integer', 'min:1'], 'role' => ['sometimes', Rule::in(RoleCatalog::all())], 'is_active' => ['sometimes', 'boolean'], 'driver_licence_class' => ['sometimes', 'nullable', 'string', 'max:32']];
+        foreach (array_slice(LeaseExecution::DRIVER_FIELDS, 1) as $field) {
+            $rules[$field] = ['sometimes', 'nullable', 'date_format:Y-m-d'];
+        }
+        $data = $request->validate($rules);
         if (isset($data['branch_id'])) {
             CompanyAccess::branch($request->user(), $company->id, $data['branch_id']);
         }
@@ -84,8 +92,10 @@ class UserController extends Controller
         return DB::transaction(function () use ($request, $user, $company, $data): ManagedUserResource {
             $record = User::whereHas('companies', fn (Builder $query) => $query->where('companies.id', $company->id))->lockForUpdate()->findOrFail($user);
             abort_if(! $request->user()->is_platform_admin && $record->is_platform_admin, 404);
-            RoleCatalog::canAssign($request, $data['role'] ?? null, $record);
-            abort_if($record->id === $request->user()->id && $data !== [], 409, 'Use another administrator to change your own access.');
+            if (array_intersect(array_keys($data), ['role', 'branch_id', 'is_active'])) {
+                RoleCatalog::canAssign($request, $data['role'] ?? null, $record);
+            }
+            abort_if($record->id === $request->user()->id && array_intersect(array_keys($data), ['role', 'branch_id', 'is_active']) !== [], 409, 'Use another administrator to change your own access.');
             abort_if(! $request->user()->is_platform_admin && (isset($data['role']) || array_key_exists('is_active', $data)) && $record->companies()->count() !== 1, 409, 'A platform administrator must change global access for a multi-company user.');
             if (isset($data['role'])) {
                 $record->syncRoles($data['role']);
@@ -100,6 +110,9 @@ class UserController extends Controller
             if (array_key_exists('branch_id', $data)) {
                 $record->companies()->updateExistingPivot($company->id, ['branch_id' => $data['branch_id']]);
             }
+            $clearance = array_intersect_key($data, array_flip(LeaseExecution::DRIVER_FIELDS));
+            abort_if($clearance !== [] && ! $request->user()->is_platform_admin && $record->companies()->count() !== 1, 409, 'A platform administrator must change shared driver credentials.');
+            $record->fill($clearance)->save();
             RecordAudit::write($request->user(), 'user.updated', $record, $company->id);
 
             return new ManagedUserResource($record->load(['roles', 'companies' => fn ($query) => $query->where('companies.id', $company->id)]));

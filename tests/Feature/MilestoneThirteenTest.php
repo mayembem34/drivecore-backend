@@ -85,9 +85,9 @@ class MilestoneThirteenTest extends TestCase
         [$u,$c,$b,$v] = $this->workspace();
         $customer = Customer::factory()->create(['company_id' => $c->id, 'branch_id' => $b->id]);
         $reservation = Reservation::create(['company_id' => $c->id, 'branch_id' => $b->id, 'vehicle_id' => $v->id, 'customer_id' => $customer->id, 'created_by' => $u->id, 'starts_at' => now(), 'ends_at' => now()->addDay(), 'status' => 'confirmed']);
-        $rental = Rental::create(['company_id' => $c->id, 'branch_id' => $b->id, 'vehicle_id' => $v->id, 'reservation_id' => $reservation->id, 'status' => 'draft']);
-        $this->postJson('/api/v1/rentals/'.$rental->id.'/handover', ['odometer' => 1000, 'notes' => 'Out', 'inspection' => ['fuel_level_pct' => 100]])->assertOk();
-        $this->postJson('/api/v1/rentals/'.$rental->id.'/return', ['odometer' => 1100, 'notes' => 'Back', 'vehicle_status' => 'damaged', 'inspection' => ['fuel_level_pct' => 75, 'exterior_ok' => false]])->assertOk()->assertJsonPath('data.inspection_diff.fuel_shortage_pct', 25)->assertJsonPath('data.inspection_diff.newly_failed_checks', ['exterior_ok'])->assertJsonPath('data.inspection_diff.distance_km', 100);
+        $rental = Rental::create(['contract_signatures' => $this->contractEvidence(), 'company_id' => $c->id, 'branch_id' => $b->id, 'vehicle_id' => $v->id, 'reservation_id' => $reservation->id, 'status' => 'draft']);
+        $this->postJson('/api/v1/rentals/'.$rental->id.'/handover', ['inspection' => $this->inspectionEvidence(), 'odometer' => 1000, 'notes' => 'Out', 'inspection' => $this->inspectionEvidence(['fuel_level_pct' => 100])])->assertOk();
+        $this->postJson('/api/v1/rentals/'.$rental->id.'/return', ['inspection' => $this->inspectionEvidence(), 'odometer' => 1100, 'notes' => 'Back', 'vehicle_status' => 'damaged', 'inspection' => $this->inspectionEvidence(['fuel_level_pct' => 75, 'exterior_ok' => false])])->assertOk()->assertJsonPath('data.inspection_diff.fuel_shortage_pct', 25)->assertJsonPath('data.inspection_diff.newly_failed_checks', ['exterior_ok'])->assertJsonPath('data.inspection_diff.distance_km', 100);
         $this->assertDatabaseCount('vehicle_inspections', 2);
     }
 }

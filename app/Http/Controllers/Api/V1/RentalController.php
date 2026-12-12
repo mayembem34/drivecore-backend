@@ -2,16 +2,21 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Actions\RecordAudit;
 use App\Actions\TransitionRental;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\RecordResource;
 use App\Models\Customer;
+use App\Models\Rental;
 use App\Models\User;
 use App\Models\Vehicle;
+use App\Support\CompanyAccess;
 use App\Support\DirectoryQuery;
+use App\Support\LeaseExecution;
 use App\Support\OperationalAccess;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 
@@ -42,9 +47,28 @@ class RentalController extends Controller
     {
         $visible = OperationalAccess::rentals($request->user(), 'manage')->findOrFail($rental);
         Gate::authorize('update', $visible);
-        $data = $request->validate(['inspection' => ['sometimes', 'array'], 'extra_charge_minor' => ['sometimes', 'integer', 'min:0', 'max:100000000000000'], 'extra_charge_description' => [Rule::requiredIf((int) $request->input('extra_charge_minor', 0) > 0), 'nullable', 'string', 'max:255'], 'odometer' => ['required', 'integer', 'min:0'], 'notes' => ['required', 'string', 'max:10000'], 'vehicle_status' => [Rule::requiredIf($action === 'return'), Rule::in(['available', 'maintenance', 'damaged'])]]);
+        $data = $request->validate(['engine_hours' => ['nullable', 'numeric', 'between:0,999999999.9', 'decimal:0,1'], 'inspection' => ['sometimes', 'array'], 'extra_charge_minor' => ['sometimes', 'integer', 'min:0', 'max:100000000000000'], 'extra_charge_description' => [Rule::requiredIf((int) $request->input('extra_charge_minor', 0) > 0), 'nullable', 'string', 'max:255'], 'odometer' => ['required', 'integer', 'min:0'], 'notes' => ['required', 'string', 'max:10000'], 'vehicle_status' => [Rule::requiredIf($action === 'return'), Rule::in(['available', 'maintenance', 'damaged'])]]);
 
         return new RecordResource($transition->handle($request->user(), $rental, $action, $data)->load(['vehicle', 'reservation.customer', 'driver', 'invoice']));
+    }
+
+    public function signContract(Request $request, int $rental): RecordResource
+    {
+        abort_unless($request->user()->can('rentals.manage') || $request->user()->can('quotations.manage'), 403);
+        CompanyAccess::record($request->user(), Rental::class, $rental);
+        $data = $request->validate(['customer_name' => ['required', 'string', 'max:140'], 'guarantor_name' => ['required', 'string', 'max:140'], 'customer_signature_data_url' => ['required', 'string', 'max:204822'], 'guarantor_signature_data_url' => ['required', 'string', 'max:204822']]);
+        foreach (['customer_signature_data_url', 'guarantor_signature_data_url'] as $field) {
+            LeaseExecution::image($data[$field], $field);
+        }
+
+        return DB::transaction(function () use ($request, $rental, $data): RecordResource {
+            $record = Rental::lockForUpdate()->findOrFail($rental);
+            abort_unless($record->status === 'draft', 409, 'Only draft rental contracts can be signed.');
+            $record->update(['contract_signatures' => $data + ['customer_signed_at' => now()->utc()->toISOString(), 'guarantor_signed_at' => now()->utc()->toISOString(), 'terms_version' => 'SOP-360-v2', 'recorded_by' => $request->user()->id]]);
+            RecordAudit::write($request->user(), 'rental.contract_signed', $record);
+
+            return new RecordResource($record);
+        }, 3);
     }
 
     public function extend(Request $request, int $rental, TransitionRental $transition): RecordResource

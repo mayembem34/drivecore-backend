@@ -17,7 +17,7 @@ class CompanySettingsController extends Controller
     {
         $record = CompanyAccess::company($request->user(), $company);
 
-        return response()->json(['data' => ['company_id' => $record->id, 'currency' => $record->currency, 'require_2fa_for_privileged' => (bool) $record->require_2fa_for_privileged, 'require_inspection_photos' => (bool) $record->require_inspection_photos, 'distance_unit' => $record->distance_unit, 'volume_unit' => $record->volume_unit, 'fuel_efficiency_unit' => $record->fuel_efficiency_unit, 'weight_unit' => $record->weight_unit, 'vat_rate_pct' => $record->vat_rate_pct, 'discount_approval_threshold_pct' => $record->discount_approval_threshold_pct, 'discount_approval_bands' => $record->discount_approval_bands ?? [], 'operational_targets' => (object) ($record->operational_targets ?? []), 'operational_target_definitions' => config('operational_targets')]]);
+        return response()->json(['data' => ['company_id' => $record->id, 'currency' => $record->currency, 'require_2fa_for_privileged' => (bool) $record->require_2fa_for_privileged, 'require_inspection_photos' => (bool) $record->require_inspection_photos, 'distance_unit' => $record->distance_unit, 'volume_unit' => $record->volume_unit, 'fuel_efficiency_unit' => $record->fuel_efficiency_unit, 'weight_unit' => $record->weight_unit, 'vat_rate_pct' => $record->vat_rate_pct, 'discount_approval_threshold_pct' => $record->discount_approval_threshold_pct, 'discount_approval_bands' => $record->discount_approval_bands ?? [], 'return_settlement_defaults' => (object) ($record->return_settlement_defaults ?? []), 'operational_targets' => (object) ($record->operational_targets ?? []), 'operational_target_definitions' => config('operational_targets')]]);
     }
 
     public function update(UpdateCompanySettingsRequest $request, int $company): JsonResponse
@@ -29,7 +29,7 @@ class CompanySettingsController extends Controller
 
         return DB::transaction(function () use ($request, $company, $data): JsonResponse {
             $record = Company::lockForUpdate()->findOrFail($company);
-            $before = $record->only(['discount_approval_bands', 'operational_targets']);
+            $before = $record->only(['discount_approval_bands', 'operational_targets', 'return_settlement_defaults']);
             if (array_key_exists('discount_approval_bands', $data)) {
                 $data['discount_approval_bands'] = array_map(fn (array $band): array => ['up_to_pct' => (float) $band['up_to_pct'], 'approver_role' => $band['approver_role']], $data['discount_approval_bands']);
             }
@@ -41,10 +41,13 @@ class CompanySettingsController extends Controller
                 }
                 $data['operational_targets'] = array_replace($record->operational_targets ?? [], $data['operational_targets']);
             }
+            if (array_key_exists('return_settlement_defaults', $data)) {
+                $data['return_settlement_defaults'] = array_replace($record->return_settlement_defaults ?? [], $data['return_settlement_defaults']);
+            }
             $record->update($data);
             RecordAudit::write($request->user(), 'company.settings_updated', $record, metadata: [
                 'previous_policy' => $before,
-                'current_policy' => $record->only(['discount_approval_bands', 'operational_targets']),
+                'current_policy' => $record->only(['discount_approval_bands', 'operational_targets', 'return_settlement_defaults']),
             ]);
 
             return $this->show($request, $company);

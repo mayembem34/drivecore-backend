@@ -283,5 +283,61 @@ release an otherwise safe asset with a completed RTS-certified repair. No recurr
 or SLA scan has been scheduled by this milestone.
 
 Used/refurbished parts are rejected on writes and consumption, including legacy stock
-explicitly marked that way. API contracts are in OpenAPI 0.10.0. M19–M20 lease execution,
-return settlement, commissions, executive reporting and telematics remain separate work.
+explicitly marked that way. Current API contracts are in OpenAPI 0.11.0. Lease execution
+and return settlement are covered below; M20 commissions, executive reporting and
+telematics remain separate work.
+
+### Lease execution, dispatch and return settlement (M19)
+
+M19 uses the consolidated requirements, including the M20B clarifications: dispatch
+accepts either customer + guarantor PNG e-signatures (`POST rentals/{id}/sign-contract`)
+or a rental-linked `contract` document. Customer acknowledgement signatures on the
+handover/return inspection are optional; supplied signatures need valid PNG bytes
+and a signatory name. UTC contract/acknowledgement times and recorder IDs are captured
+by the server. These are staff-recorded attestations, not a third-party identity or
+cryptographic signature service.
+
+Every new handover and return needs all eleven inspection booleans and a fuel reading.
+All six critical checks must pass before dispatch. Assigned drivers must have valid
+licence, medical and HSE dates, editable through the scoped user update endpoint by
+existing user administrators or HR/HSE managers. HSE-only access cannot change user
+roles, membership or activation. Shared multi-company driver credentials require a
+platform administrator. Self-drive licence expiry is checked when recorded. Engine
+hours cannot decrease; readings are required for hours assets and when handover
+already recorded hours. Existing KYC, credit, payment and fleet safety gates still apply.
+
+If inspection photos are required by company settings, all six distinct photo slots
+must include capture time and latitude/longitude. Inline photos validate actual
+JPEG/PNG/WebP bytes (2 MB each) and MIME consistency; document references must be
+images linked to this exact rental/company/branch. Signatures are limited to 150 KB.
+The authenticated rental PDF now contains contract, handover/return certificate,
+photo metadata and settlement sections; it never fetches remote images.
+
+Returns atomically create one draft settlement alongside the existing base-rental
+draft invoice. Variances use booked days (ceiling, minimum one), meter differences,
+fuel shortage and late hours (ceiling). Rate-card fields `daily_hours_limit`,
+`excess_hours_rate_minor` and `fuel_shortage_pct_rate_minor` complement existing km
+and late-hour prices. Administrators can set `return_settlement_defaults` through
+company settings. New rentals freeze defaults plus agreed rate-card values in
+`settlement_rate_snapshot`. Existing rentals without that snapshot use their agreed
+rate-card snapshot plus current company defaults. Unset allowances are unlimited;
+unset rates are zero. Prepaid fuel incurs no refill deduction. No demo fee amounts
+are imposed. Populate agreed tariffs before using this settlement workflow.
+
+Maintenance/Operations can PATCH damage estimates and a scoped work-order reference
+while draft/rejected. Submission uses the existing four-role sequential approval
+engine: Operations → Maintenance → Credit Control → General Manager; requester and
+each stage approver must be independent. Final approval notifies Finance. Finance
+finalization requires full approval and posts the specified balanced deposit/AR/
+revenue/refund journal once. An excess balance creates an issued, zero-VAT, balance-only
+invoice whose revenue is already in that journal. Corrections use approved credit
+notes; direct void/repricing is blocked. This follows the specification's GL treatment;
+base rental billing remains separate. Finalization records the approved refund as a
+cash posting; it does not initiate a bank transfer. Legacy deposit changes are blocked
+once a settlement exists.
+
+Rollout requires migrations and verified driver/contract evidence before dispatch.
+Existing inspection history is preserved without invented safety checks/photo metadata;
+new safety columns are null on legacy rows. Previously returned rentals are not
+backfilled with settlements. API contract: OpenAPI 0.11.0. M20 remains separate;
+no periodic reports or jobs are activated by M19.

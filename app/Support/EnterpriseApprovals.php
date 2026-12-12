@@ -98,7 +98,9 @@ final class EnterpriseApprovals
     public static function initialize(ApprovalRequest $approval): void
     {
         $context = array_merge(self::context($approval), $approval->policy_context ?? []);
-        $chain = self::chain($approval->company_id, $approval->type, $approval->requested_value, $context);
+        $chain = $approval->entity_type === 'rental_settlement' && $approval->type === 'refund_writeoff'
+            ? ['operations-manager', 'maintenance-manager', 'credit-control-manager', 'general-manager']
+            : self::chain($approval->company_id, $approval->type, $approval->requested_value, $context);
         // Legacy unconfigured requests retain their independent single-decision workflow.
         foreach ($chain ?: [null] as $index => $role) {
             DB::table('approval_request_steps')->insert(['approval_request_id' => $approval->id, 'step_order' => $index + 1, 'role' => $role, 'status' => 'pending', 'created_at' => now(), 'updated_at' => now()]);

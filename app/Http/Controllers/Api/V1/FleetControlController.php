@@ -85,6 +85,10 @@ class FleetControlController extends Controller
         $rules = ['name' => [$need, 'string', 'max:120']];
         if ($domain === 'rate-cards') {
             $rules += ['customer_id' => ['nullable', 'integer', 'min:1'], 'vehicle_category' => ['nullable', 'string', 'max:64'], 'daily_rate_minor' => [$need, 'integer', 'min:1', 'max:1000000000000'], 'fuel_policy' => ['sometimes', Rule::in(['full_to_full', 'same_to_same', 'prepaid'])], 'is_active' => ['sometimes', 'boolean']];
+            $rules['daily_hours_limit'] = ['sometimes', 'nullable', 'numeric', 'between:0,999999999.9', 'decimal:0,1'];
+            foreach (['excess_hours_rate_minor', 'fuel_shortage_pct_rate_minor'] as $field) {
+                $rules[$field] = ['sometimes', 'integer', 'between:0,1000000000000'];
+            }
             foreach (['weekly_rate_minor', 'monthly_rate_minor', 'chauffeur_daily_minor', 'daily_km_limit', 'excess_km_rate_minor', 'security_deposit_minor', 'late_return_hourly_minor'] as $field) {
                 $rules[$field] = ['sometimes', 'nullable', 'integer', 'min:0', 'max:1000000000000'];
             }
